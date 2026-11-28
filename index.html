@@ -37,7 +37,7 @@ main{display:flex;flex-direction:column;gap:16px}.top{padding:16px 20px;display:
 .empty{padding:50px;text-align:center}.toast{position:fixed;bottom:20px;right:20px;padding:12px 18px;z-index:99}
 @media(max-width:800px){#app{grid-template-columns:1fr}aside{height:auto;position:static;flex-direction:row;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style></head><body><div id="bg"></div>
+</style></head><body><div id="bg"></div><noscript><p style="padding:20px">Enable JavaScript to use the panel.</p></noscript>
 
 <section id="auth" class="hide"><div class="card glass">
 <div class="logo"><span class="lg"><i></i></span><span class="sn">NovaHost</span></div><div class="mut">Manage every VPS from one panel.</div>
@@ -91,7 +91,10 @@ function setMode(m){mode=m;$('#tL').classList.toggle('on',m=='login');$('#tR').c
 $('#tL').onclick=()=>setMode('login');$('#tR').onclick=()=>setMode('reg');
 $('#aGo').onclick=async()=>{try{await api(mode=='login'?'/api/login':'/api/register','POST',{name:$('#aName').value,email:$('#aEmail').value,password:$('#aPass').value});boot()}catch(e){$('#err').textContent=e.message}};
 $('#out').onclick=async()=>{await api('/api/logout','POST');boot()};
-async function boot(){brand(await api('/api/public'));const q=new URLSearchParams(location.search).get('err');const {user}=await api('/api/me');
+async function boot(){let user=null;
+ try{brand(await api('/api/public'));user=(await api('/api/me')).user}
+ catch(e){$('#auth').classList.remove('hide');$('#err').textContent='Panel backend is not answering ('+e.message+'). On the server run: sudo nova status';return}
+ const q=new URLSearchParams(location.search).get('err');
  $('#auth').classList.toggle('hide',!!user);$('#app').classList.toggle('hide',!user);
  if(q)$('#err').textContent=q.replace(/_/g,' ')+' (admin must configure it in Admin panel)';
  $('#navAdmin').classList.toggle('hide',!(user&&user.is_admin));if(user){$('#who').textContent=user.name+' · '+user.email;load()}}

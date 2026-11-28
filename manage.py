@@ -80,7 +80,7 @@ if __name__ == "__main__":
     if c == "uninstall": uninstall("--keep-data" in fl, "--yes" in fl, "--packages" in fl); sys.exit()
     if c == "start": sys.exit(py(os.path.join(HERE, "app.py")))
     if c == "upgrade": upgrade(a[1] if len(a) > 1 else HERE); sys.exit()
-    if c == "backup": backup(HERE); sys.exit()
+    if c == "backup": backup(os.environ.get("NOVA_DATA", HERE)); sys.exit()
     sys.path.insert(0, HERE); import app
     from werkzeug.security import generate_password_hash
     with app.db() as cn:

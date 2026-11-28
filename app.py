@@ -7,9 +7,13 @@ import paramiko
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder="static")
+if os.environ.get("NOVA_PROXY") == "1":   # behind nginx: trust forwarded host/https so OAuth redirects are right
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-change-me")
-DB = os.path.join(BASE, "panel.db")
-KF = os.path.join(BASE, ".fernet")
+DATA_DIR = os.environ.get("NOVA_DATA", BASE); os.makedirs(DATA_DIR, exist_ok=True)   # nova.sh keeps data in /var/lib/nova-panel
+DB = os.path.join(DATA_DIR, "panel.db")
+KF = os.path.join(DATA_DIR, ".fernet")
 if not os.path.exists(KF):
     open(KF, "wb").write(Fernet.generate_key())
 fer = Fernet(open(KF, "rb").read())
@@ -259,4 +263,4 @@ def index(): return send_from_directory(BASE, "index.html")
 
 if __name__ == "__main__":
     os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
-    app.run("127.0.0.1", 5000, debug=False)
+    app.run(os.environ.get("NOVA_HOST", "127.0.0.1"), int(os.environ.get("NOVA_PORT", "5000")), debug=False)

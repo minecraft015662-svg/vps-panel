@@ -34,6 +34,17 @@ free_port() {
   fi
 }
 
+OLDWEB=0
+migrate_old() {   # old Nova Cloud (server.py, port 3000) clashes with this panel: same service name + nginx default_server
+  if [ -d /opt/nova-cloud ] || [ -f /etc/nginx/sites-enabled/nova-cloud ] || grep -qs "server.py" /etc/systemd/system/$SVC.service; then
+    echo "Old Nova Cloud found. Its data is backed up to /root/nova-cloud-old-backup (nothing is deleted)."
+    mkdir -p /root/nova-cloud-old-backup; cp -a /var/lib/nova-cloud /etc/nova-cloud /root/nova-cloud-old-backup/ 2>/dev/null
+    systemctl disable --now $SVC 2>/dev/null
+    [ -f /etc/nginx/sites-enabled/nova-cloud ] && OLDWEB=1
+    rm -f /etc/nginx/sites-enabled/nova-cloud /etc/nginx/sites-available/nova-cloud
+  fi
+}
+
 get_code() {   # copies panel files into $DIR. Data in $DATA is never touched.
   mkdir -p "$DIR"
   if [ -f "$SELF/app.py" ] && [ -f "$SELF/index.html" ]; then
@@ -103,8 +114,8 @@ EOT
 
 check() {
   sleep 2
-  local code; code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$PORT/)
-  if [ "$code" = "200" ]; then echo "Panel is running."; else echo "Panel check failed (HTTP $code). Logs:"; journalctl -u $SVC -n 12 --no-pager; return 1; fi
+  if curl -s http://127.0.0.1:$PORT/api/public | grep -q '"name"'; then echo "Panel backend is running (API OK)."
+  else echo "Backend is NOT answering on port $PORT (an old program may be on it). Logs:"; journalctl -u $SVC -n 12 --no-pager; return 1; fi
 }
 
 install_panel() {
@@ -113,7 +124,9 @@ install_panel() {
   echo "[2/5] Getting panel files..."; get_code || return
   echo "[3/5] Installing Python libraries (venv)..."; setup_venv || { echo "pip install failed"; return; }
   local host=127.0.0.1 proxy=0 web=0
-  if ask "[4/5] Open the panel on the internet via nginx port 80? (y/N, N = private, use SSH tunnel): "; then web=1; proxy=1; fi
+  migrate_old
+  if [ $OLDWEB = 1 ]; then echo "[4/5] Old panel was public, so nginx port 80 stays on for the new panel."; web=1; proxy=1
+  elif ask "[4/5] Open the panel on the internet via nginx port 80? (y/N, N = private, use SSH tunnel): "; then web=1; proxy=1; fi
   write_service $host $proxy; free_port
   [ $web = 1 ] && { nginx_on || return; }
   systemctl restart $SVC
@@ -131,7 +144,7 @@ install_panel() {
 
 update_panel() {
   installed || { echo "Not installed. Choose 1 first."; return; }
-  backup_data quiet
+  backup_data quiet; migrate_old
   get_code && setup_venv || { echo "Update failed."; return; }
   "$DIR/venv/bin/python" -c "import sys; sys.path.insert(0,'$DIR'); import app" >/dev/null 2>&1   # auto DB migration
   systemctl restart $SVC; check && echo "Updated. Users, servers and settings were kept."

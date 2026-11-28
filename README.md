@@ -1,11 +1,13 @@
 # NovaHost Panel
-Install:    python manage.py install      (Linux auto-start: sudo python3 manage.py install --service)
-Start:      python manage.py start        -> http://localhost:5000
-Uninstall:  python manage.py uninstall    (add --keep-data to keep users/servers)
-The first account you register becomes Admin. Open "Admin panel" to set logo, wallpaper/GIF and Google/Discord keys.
+## VPS (Ubuntu/Debian) - one command
+  curl -fsSL https://raw.githubusercontent.com/minecraft015662-svg/vps-panel/main/nova.sh -o nova.sh && sudo bash nova.sh
+or from the zip:  unzip vpspanel.zip && cd vpspanel && sudo bash nova.sh
+Menu: 1 Install, 2 Uninstall, 3 Update (keeps data), 4 Backup, 5 Status, 6 Restart, 7 Admin tools.
+Later just type:  sudo nova      (also: nova update | nova uninstall | nova backup | nova admin EMAIL | nova passwd EMAIL NEWPASS)
+Data lives in /var/lib/nova-panel (updates never touch it).
 
-Upgrade an OLD panel (keeps all users, servers, passwords):
-  python manage.py upgrade /path/to/old/panel
-Backup is saved in old_panel/backups/ first. panel.db and .fernet are never overwritten.
+Private mode (default): ssh -L 5000:127.0.0.1:5000 root@SERVER_IP  ->  http://localhost:5000
+First account you register = Admin. Then open "Admin panel" for logo, wallpaper/GIF and Google/Discord keys.
 
-Commands:  python manage.py users | make-admin EMAIL | remove-admin EMAIL | set-password EMAIL NEWPASS | backup
+## PC (Windows/Mac/Linux, no root)
+  python manage.py install  |  python manage.py start  |  python manage.py uninstall
