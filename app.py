@@ -1,4 +1,4 @@
-import os, sqlite3, shlex
+import os, sqlite3, shlex, time
 from flask import Flask, request, session, jsonify, redirect, send_from_directory, url_for
 from werkzeug.security import generate_password_hash, check_password_hash
 from authlib.integrations.flask_client import OAuth
@@ -117,12 +117,17 @@ def register():
     upsert_user(n, e, "local", generate_password_hash(p))
     return login()
 
+FAILS = {}   # simple brute-force guard: 10 wrong logins per 5 minutes per IP
 @app.post("/api/login")
 def login():
-    d = request.json
+    d = request.json or {}; now = time.time()
+    ip = (request.headers.get("CF-Connecting-IP") or request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or request.remote_addr) + "|" + d.get("email", "").strip().lower()
+    FAILS[ip] = [t for t in FAILS.get(ip, []) if now - t < 300]
+    if len(FAILS[ip]) >= 10: return jsonify(error="Too many attempts. Wait 5 minutes."), 429
     with db() as c: u = c.execute("SELECT * FROM users WHERE email=?", (d.get("email", "").strip().lower(),)).fetchone()
-    if not u or not u["pw"] or not check_password_hash(u["pw"], d.get("password", "")): return jsonify(error="Wrong email or password"), 401
-    session["uid"] = u["id"]; return jsonify(ok=1)
+    if not u or not u["pw"] or not check_password_hash(u["pw"], d.get("password", "")):
+        FAILS[ip].append(now); return jsonify(error="Wrong username/email or password"), 401
+    FAILS.pop(ip, None); session["uid"] = u["id"]; return jsonify(ok=1)
 
 @app.post("/api/logout")
 def logout(): session.clear(); return jsonify(ok=1)
@@ -154,7 +159,11 @@ def ssh_run(s, cmd, stdin=None, timeout=25):
     sec = fer.decrypt(s["secret"].encode()).decode()
     kw = dict(hostname=s["host"], port=s["port"], username=s["user"], timeout=10, look_for_keys=False, allow_agent=False)
     if s["kind"] == "key":
-        import io; kw["pkey"] = paramiko.RSAKey.from_private_key(io.StringIO(sec))
+        import io
+        for K in (paramiko.RSAKey, paramiko.Ed25519Key, paramiko.ECDSAKey):   # RSA, Ed25519 and ECDSA keys
+            try: kw["pkey"] = K.from_private_key(io.StringIO(sec)); break
+            except Exception: pass
+        else: raise ValueError("Invalid or unsupported private key")
     else: kw["password"] = sec
     cl.connect(**kw)
     try:
@@ -279,7 +288,8 @@ def admin_del(i):
     return jsonify(ok=1)
 
 @app.get("/")
-def index(): return send_from_directory(BASE, "index.html")
+def index():
+    r = send_from_directory(BASE, "index.html"); r.headers["Cache-Control"] = "no-store"; return r   # updates show instantly
 
 if __name__ == "__main__":
     os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")

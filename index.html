@@ -73,7 +73,7 @@ main{display:flex;flex-direction:column;gap:16px}.top{padding:16px 20px;display:
 <div id="mAdd" class="modal hide"><div class="card glass"><h3 style="margin-top:0">Connect a VPS</h3>
 <input id="sName" placeholder="Name (e.g. Mumbai-01)"><input id="sHost" placeholder="IP or hostname"><input id="sPort" placeholder="SSH port" value="22"><input id="sUser" placeholder="User" value="root">
 <select id="sKind"><option value="password">Password</option><option value="key">Private key (RSA)</option></select>
-<input id="sSec" type="password" placeholder="Password"><div id="e2" id="err" style="color:var(--bad);font-size:13px"></div>
+<input id="sSec" type="password" placeholder="Password"><div id="e2" style="color:var(--bad);font-size:13px"></div>
 <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-close>Cancel</button><button class="btn pri" id="sSave">Connect</button></div></div></div>
 
 <div id="mTerm" class="modal hide"><div class="card glass" style="width:min(760px,100%)"><h3 id="tT" style="margin-top:0"></h3><div id="term" class="mono"></div>
@@ -92,6 +92,7 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=shut);
 function setMode(m){mode=m;$('#tL').classList.toggle('on',m=='login');$('#tR').classList.toggle('on',m=='reg');$('#aName').classList.toggle('hide',m=='login');$('#aGo').textContent=m=='login'?'Sign in':'Create account'}
 $('#tL').onclick=()=>setMode('login');$('#tR').onclick=()=>setMode('reg');
 $('#aGo').onclick=async()=>{try{await api(mode=='login'?'/api/login':'/api/register','POST',{name:$('#aName').value,email:$('#aEmail').value,password:$('#aPass').value});boot()}catch(e){$('#err').textContent=e.message}};
+['#aEmail','#aPass','#aName'].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key=='Enter')$('#aGo').click()}));
 $('#out').onclick=async()=>{await api('/api/logout','POST');boot()};
 async function boot(){let user=null;
  try{brand(await api('/api/public'));user=(await api('/api/me')).user}
@@ -112,7 +113,7 @@ function render(){const g=$('#grid');
  <button class="btn" onclick="power(${s.id},'reboot')">Reboot</button><button class="btn danger" onclick="del(${s.id})">Remove</button></div></div>`).join('')}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=(a,b)=>b?Math.round(a/b*100):0;
-async function stat(s){try{const d=await api(`/api/servers/${s.id}/stats`);s.up=1;
+async function stat(s){if(!$('#d'+s.id))return;try{const d=await api(`/api/servers/${s.id}/stats`);s.up=1;
  $('#d'+s.id).className='dot up';$('#i'+s.id).textContent=`${d.os} · ${d.uptime}`;$('#c'+s.id).textContent=`${d.cpu}% · ${d.cores} cores`;$('#cb'+s.id).style.width=d.cpu+'%';
  $('#r'+s.id).textContent=`${d.ram_used} / ${d.ram_total} MB`;$('#rb'+s.id).style.width=pct(d.ram_used,d.ram_total)+'%';
  $('#k'+s.id).textContent=`${d.disk_used} / ${d.disk_total} GB`;$('#kb'+s.id).style.width=pct(d.disk_used,d.disk_total)+'%'}

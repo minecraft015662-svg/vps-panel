@@ -10,6 +10,7 @@
   python manage.py backup                     copy panel.db + .fernet to backups/
   python manage.py users                      list users
   python manage.py make-admin <email>         (remove-admin <email> to take away)
+  python manage.py reset-admin [pw]           create/reset login admin / admin (or admin / pw)
   python manage.py set-password <email> <pw>  reset a panel login password
 """
 import os, sys, shutil, time, subprocess
@@ -88,6 +89,11 @@ if __name__ == "__main__":
             for u in cn.execute("SELECT id,name,email,provider,is_admin FROM users"): print(u["id"], u["email"], u["name"], u["provider"], "ADMIN" if u["is_admin"] else "")
         elif c in ("make-admin", "remove-admin") and len(a) > 1:
             n = cn.execute("UPDATE users SET is_admin=? WHERE email=?", (int(c == "make-admin"), a[1].lower())).rowcount; print("Updated" if n else "User not found")
+        elif c == "reset-admin":
+            pw = generate_password_hash(a[1] if len(a) > 1 else "admin")
+            if cn.execute("SELECT 1 FROM users WHERE email='admin'").fetchone(): cn.execute("UPDATE users SET pw=?,is_admin=1 WHERE email='admin'", (pw,))
+            else: cn.execute("INSERT INTO users(name,email,pw,provider,is_admin) VALUES('admin','admin',?,'local',1)", (pw,))
+            print("Login is now: admin /", a[1] if len(a) > 1 else "admin")
         elif c == "set-password" and len(a) > 2:
             n = cn.execute("UPDATE users SET pw=? WHERE email=?", (generate_password_hash(a[2]), a[1].lower())).rowcount; print("Password changed" if n else "User not found")
         else: print(__doc__)

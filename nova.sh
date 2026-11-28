@@ -10,7 +10,8 @@ DIR=/opt/nova-panel
 DATA=/var/lib/nova-panel
 CONF=/etc/nova-panel
 SVC=nova-panel
-PORT=5000
+PORT=${PORT:-5000}   # tunnel/nginx pointing elsewhere?  PORT=3000 sudo -E bash nova.sh
+APT="apt-get -o DPkg::Lock::Timeout=900 -y"   # waits if another apt is running
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo bash nova.sh"; exit 1; }
@@ -36,13 +37,15 @@ free_port() {
 
 OLDWEB=0
 migrate_old() {   # old Nova Cloud (server.py, port 3000) clashes with this panel: same service name + nginx default_server
-  if [ -d /opt/nova-cloud ] || [ -f /etc/nginx/sites-enabled/nova-cloud ] || grep -qs "server.py" /etc/systemd/system/$SVC.service; then
+  [ -f "$CONF/.migrated" ] && return 0   # runs only once, never touches the new service again
+  if [ -f /etc/nginx/sites-enabled/nova-cloud ] || grep -qs "server.py" /etc/systemd/system/$SVC.service; then
     echo "Old Nova Cloud found. Its data is backed up to /root/nova-cloud-old-backup (nothing is deleted)."
     mkdir -p /root/nova-cloud-old-backup; cp -a /var/lib/nova-cloud /etc/nova-cloud /root/nova-cloud-old-backup/ 2>/dev/null
     systemctl disable --now $SVC 2>/dev/null
     [ -f /etc/nginx/sites-enabled/nova-cloud ] && OLDWEB=1
     rm -f /etc/nginx/sites-enabled/nova-cloud /etc/nginx/sites-available/nova-cloud
   fi
+  mkdir -p "$CONF"; touch "$CONF/.migrated"
 }
 
 get_code() {   # copies panel files into $DIR. Data in $DATA is never touched.
@@ -78,6 +81,7 @@ WorkingDirectory=$DIR
 ExecStart=$DIR/venv/bin/python $DIR/app.py
 Environment=NOVA_DATA=$DATA
 Environment=NOVA_HOST=${1:-127.0.0.1}
+Environment=NOVA_PORT=$PORT
 Environment=NOVA_PROXY=${2:-0}
 EnvironmentFile=-$CONF/panel.env
 Restart=always
@@ -89,7 +93,7 @@ EOT
 }
 
 nginx_on() {
-  apt-get install -y nginx >/dev/null || { echo "nginx install failed"; return 1; }
+  $APT install nginx >/dev/null || { echo "nginx install failed"; return 1; }
   cat > /etc/nginx/sites-available/nova-panel <<'EOT'
 server {
   listen 80 default_server;
@@ -105,6 +109,7 @@ server {
   }
 }
 EOT
+  sed -i "s#127.0.0.1:5000#127.0.0.1:$PORT#" /etc/nginx/sites-available/nova-panel
   ln -sf /etc/nginx/sites-available/nova-panel /etc/nginx/sites-enabled/nova-panel
   rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/default.conf
   nginx -t || return 1
@@ -120,7 +125,7 @@ check() {
 
 install_panel() {
   echo "[1/5] Installing packages..."
-  apt-get update -y && apt-get install -y python3 python3-venv python3-pip git curl || { echo "Package installation failed"; return; }
+  $APT update && $APT install python3 python3-venv python3-pip git curl || { echo "Package installation failed"; return; }
   echo "[2/5] Getting panel files..."; get_code || return
   echo "[3/5] Installing Python libraries (venv)..."; setup_venv || { echo "pip install failed"; return; }
   local host=127.0.0.1 proxy=0 web=0
@@ -147,7 +152,7 @@ update_panel() {
   backup_data quiet; migrate_old
   get_code && setup_venv || { echo "Update failed."; return; }
   "$DIR/venv/bin/python" -c "import sys; sys.path.insert(0,'$DIR'); import app" >/dev/null 2>&1   # auto DB migration
-  systemctl restart $SVC; check && echo "Updated. Users, servers and settings were kept."
+  systemctl enable $SVC >/dev/null 2>&1; systemctl restart $SVC; check && echo "Updated. Users, servers and settings were kept."
 }
 
 backup_data() {
@@ -168,10 +173,17 @@ uninstall_panel() {
 }
 
 mng() { NOVA_DATA=$DATA "$DIR/venv/bin/python" "$DIR/manage.py" "$@"; }
-status_panel() { systemctl status $SVC --no-pager -l | head -n 12; echo; journalctl -u $SVC -n 15 --no-pager; }
+status_panel() {
+  systemctl status $SVC --no-pager -l | head -n 12; echo; journalctl -u $SVC -n 15 --no-pager; echo
+  echo "--- self test ---"
+  echo -n "API public : "; curl -s -m 5 http://127.0.0.1:$PORT/api/public | cut -c1-120; echo
+  echo -n "Login admin: "; curl -s -m 5 -X POST http://127.0.0.1:$PORT/api/login -H 'Content-Type: application/json' -d '{"email":"admin","password":"admin"}'; echo
+  echo "(ok=1 means admin/admin works. If wrong password: sudo nova resetadmin)"
+}
 admin_menu() {
   installed || { echo "Not installed."; return; }
   mng users; echo
+  ask "Reset login to admin / admin? (y/N): " && mng reset-admin
   read -rp "Email to make ADMIN (blank = skip): " e </dev/tty; [ -n "$e" ] && mng make-admin "$e"
   read -rp "Email to RESET panel password (blank = skip): " e </dev/tty
   [ -n "$e" ] && { read -rsp "New password: " p </dev/tty; echo; mng set-password "$e" "$p"; }
@@ -185,6 +197,7 @@ case "$1" in
   status|logs) status_panel; exit 0 ;;
   restart) systemctl restart $SVC && echo "Restarted."; exit 0 ;;
   users) mng users; exit 0 ;;
+  resetadmin) mng reset-admin "$2"; exit 0 ;;
   admin) mng make-admin "$2"; exit 0 ;;
   passwd) mng set-password "$2" "$3"; exit 0 ;;
 esac
