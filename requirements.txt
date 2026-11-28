@@ -1,0 +1,5 @@
+flask
+paramiko
+authlib
+requests
+cryptography
