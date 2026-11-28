@@ -7,7 +7,7 @@ Later just type:  sudo nova      (also: nova update | nova uninstall | nova back
 Data lives in /var/lib/nova-panel (updates never touch it).
 
 Private mode (default): ssh -L 5000:127.0.0.1:5000 root@SERVER_IP  ->  http://localhost:5000
-First account you register = Admin. Then open "Admin panel" for logo, wallpaper/GIF and Google/Discord keys.
+Default login: admin / admin (change it in Admin panel > My password). Then open "Admin panel" for logo, wallpaper/GIF and Google/Discord keys.
 
 ## PC (Windows/Mac/Linux, no root)
   python manage.py install  |  python manage.py start  |  python manage.py uninstall

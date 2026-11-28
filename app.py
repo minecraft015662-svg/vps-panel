@@ -48,6 +48,14 @@ for _k, _e in (("google_id", "GOOGLE_CLIENT_ID"), ("discord_id", "DISCORD_CLIENT
 for _k, _e in (("google_secret", "GOOGLE_CLIENT_SECRET"), ("discord_secret", "DISCORD_CLIENT_SECRET")):
     if os.environ.get(_e) and not S(_k): put(_k, fer.encrypt(os.environ[_e].encode()).decode())
 
+with db() as c:   # fresh install: default admin account  (login: admin / admin, change it after first login)
+    if c.execute("SELECT COUNT(*) n FROM users").fetchone()["n"] == 0:
+        c.execute("INSERT INTO users(name,email,pw,provider,is_admin) VALUES('admin','admin',?,'local',1)", (generate_password_hash("admin"),))
+
+def default_admin_active():
+    with db() as c: u = c.execute("SELECT pw FROM users WHERE email='admin' AND is_admin=1").fetchone()
+    return bool(u and u["pw"] and check_password_hash(u["pw"], "admin"))
+
 def client(p):
     o = OAuth(app)
     if p == "google":
@@ -86,7 +94,7 @@ def upsert_user(name, email, provider, pw=None):
 @app.get("/api/public")
 def public():
     return jsonify(name=S("site_name", "NovaHost"), logo=S("logo_url"), bg=S("bg_url") or DEFAULT_BG,
-                   google=bool(S("google_id")), discord=bool(S("discord_id")), register=S("allow_register", "1") == "1")
+                   google=bool(S("google_id")), discord=bool(S("discord_id")), register=S("allow_register", "1") == "1", default_admin=default_admin_active())
 
 # ---------- Local auth ----------
 def uid():
@@ -122,8 +130,20 @@ def logout(): session.clear(); return jsonify(ok=1)
 @app.get("/api/me")
 def me():
     if not uid(): return jsonify(user=None)
-    with db() as c: u = c.execute("SELECT name,email,provider,is_admin FROM users WHERE id=?", (uid(),)).fetchone()
-    return jsonify(user=dict(u) if u else None)
+    with db() as c: u = c.execute("SELECT name,email,provider,is_admin,pw FROM users WHERE id=?", (uid(),)).fetchone()
+    if not u: return jsonify(user=None)
+    d = dict(u); d["default_pw"] = bool(d["pw"] and check_password_hash(d.pop("pw"), "admin")); d.pop("pw", None)
+    return jsonify(user=d)
+
+@app.post("/api/me/password")
+@need
+def my_password():
+    d = request.json; new = d.get("new", "")
+    with db() as c: u = c.execute("SELECT pw FROM users WHERE id=?", (uid(),)).fetchone()
+    if u["pw"] and not check_password_hash(u["pw"], d.get("old", "")): return jsonify(error="Current password is wrong"), 400
+    if len(new) < 6: return jsonify(error="New password needs 6+ characters"), 400
+    with db() as c: c.execute("UPDATE users SET pw=? WHERE id=?", (generate_password_hash(new), uid()))
+    return jsonify(ok=1)
 
 # ---------- Servers ----------
 def get_srv(i):

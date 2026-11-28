@@ -132,12 +132,12 @@ install_panel() {
   systemctl restart $SVC
   echo "[5/5] Checking..."; check || return
   if [ $web = 1 ]; then
-    echo "Open: http://$(curl -fsS ifconfig.me 2>/dev/null || echo SERVER_IP)   (register first: first account = Admin)"
+    echo "Open: http://$(curl -fsS ifconfig.me 2>/dev/null || echo SERVER_IP)   (login: admin / admin, change it in Admin panel)"
     echo "Google/Discord redirect URI uses this same address: see Admin panel."
   else
     echo "Private mode. On your PC (or Termius port forwarding) run:"
     echo "   ssh -L 5000:127.0.0.1:5000 root@$(curl -fsS ifconfig.me 2>/dev/null || echo SERVER_IP)"
-    echo "then open http://localhost:5000  (register first: first account = Admin)"
+    echo "then open http://localhost:5000  (login: admin / admin, change it in Admin panel)"
   fi
   echo "Next time just type: sudo nova"
 }

@@ -13,7 +13,7 @@ input:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(61,224,192,.18)}
 .btn{padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);cursor:pointer;transition:.15s}
 .btn:hover{background:rgba(255,255,255,.16)}.btn:focus-visible{outline:2px solid var(--ac)}
 .pri{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#041016;font-weight:700;border:0}.pri:hover{filter:brightness(1.1);background:linear-gradient(135deg,var(--ac),var(--ac2))}
-.danger{color:var(--bad)}.hide{display:none!important}.nav{cursor:pointer}.pad{padding:22px}.pad h3{margin:0 0 4px}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{font-size:13px;color:var(--mut);display:block;margin-bottom:4px}ol{margin:8px 0 14px;padding-left:20px;color:var(--mut);font-size:13.5px}ol b{color:var(--tx)}.uri{display:flex;gap:8px;align-items:center;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:12px;word-break:break-all}.prev{height:90px;border-radius:12px;border:1px solid var(--line);background:center/cover}.tag{font-size:12px;padding:2px 8px;border-radius:20px;background:rgba(123,108,255,.25)}@media(max-width:700px){.two{grid-template-columns:1fr}}
+.danger{color:var(--bad)}#defwarn:not(.hide){display:flex}.hide{display:none!important}.nav{cursor:pointer}.pad{padding:22px}.pad h3{margin:0 0 4px}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{font-size:13px;color:var(--mut);display:block;margin-bottom:4px}ol{margin:8px 0 14px;padding-left:20px;color:var(--mut);font-size:13.5px}ol b{color:var(--tx)}.uri{display:flex;gap:8px;align-items:center;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:12px;word-break:break-all}.prev{height:90px;border-radius:12px;border:1px solid var(--line);background:center/cover}.tag{font-size:12px;padding:2px 8px;border-radius:20px;background:rgba(123,108,255,.25)}@media(max-width:700px){.two{grid-template-columns:1fr}}
 #auth{min-height:100vh;display:grid;place-items:center;padding:20px}
 .card{width:min(410px,100%);padding:30px}
 .logo{font-weight:700;font-size:22px;display:flex;gap:10px;align-items:center;margin-bottom:4px}.logo img{height:30px;max-width:150px;object-fit:contain;border-radius:6px}.logo i{display:block;width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--ac),var(--ac2))}
@@ -42,16 +42,17 @@ main{display:flex;flex-direction:column;gap:16px}.top{padding:16px 20px;display:
 <section id="auth" class="hide"><div class="card glass">
 <div class="logo"><span class="lg"><i></i></span><span class="sn">NovaHost</span></div><div class="mut">Manage every VPS from one panel.</div>
 <div class="tabs"><button class="btn on" id="tL">Sign in</button><button class="btn" id="tR">Create account</button></div>
-<input id="aName" class="hide" placeholder="Name"><input id="aEmail" type="email" placeholder="Email"><input id="aPass" type="password" placeholder="Password">
+<input id="aName" class="hide" placeholder="Name"><input id="aEmail" placeholder="Email or username" autocomplete="username"><input id="aPass" type="password" placeholder="Password">
 <div id="err"></div><button class="btn pri" id="aGo" style="width:100%">Sign in</button>
-<div class="sep">or continue with</div>
-<div class="oauth"><a class="btn" id="bG" href="/login/google">Google</a><a class="btn" id="bD" href="/login/discord">Discord</a></div>
+<div id="hint" class="mut hide" style="font-size:13px;margin-top:10px">First login: <b>admin</b> / <b>admin</b></div>
+<div class="sep" id="sepO">or continue with</div>
+<div class="oauth" id="oauthBox"><a class="btn" id="bG" href="/login/google">Google</a><a class="btn" id="bD" href="/login/discord">Discord</a></div>
 </div></section>
 
 <div id="app" class="hide">
 <aside class="glass"><div class="logo"><span class="lg"><i></i></span><span class="sn">NovaHost</span></div><div class="nav on" data-v="vServers">Servers</div><div class="nav hide" id="navAdmin" data-v="vAdmin">Admin panel</div><div style="flex:1"></div>
 <div class="mut" id="who" style="font-size:13px"></div><button class="btn" id="out">Sign out</button></aside>
-<main><div class="top glass"><div><b style="font-size:19px">Servers</b><div class="mut" style="font-size:13px">Live status from your VPS machines over SSH</div></div><button class="btn pri" id="add">Add server</button></div>
+<main id="vServers"><div id="defwarn" class="glass pad hide" style="border-color:var(--bad);align-items:center;justify-content:space-between;gap:12px"><span><b style="color:var(--bad)">Default password in use.</b> Change the admin password now.</span><button class="btn pri" id="defGo">Change password</button></div><div class="top glass"><div><b style="font-size:19px">Servers</b><div class="mut" style="font-size:13px">Live status from your VPS machines over SSH</div></div><button class="btn pri" id="add">Add server</button></div>
 <div class="sum" id="sum"></div><div class="grid" id="grid"></div></main>
 <main id="vAdmin" class="hide">
 <div class="top glass"><div><b style="font-size:19px">Admin panel</b><div class="mut" style="font-size:13px">Branding, login providers and users. Changes apply instantly, no restart.</div></div><button class="btn pri" id="aSaveAll">Save settings</button></div>
@@ -65,6 +66,7 @@ main{display:flex;flex-direction:column;gap:16px}.top{padding:16px 20px;display:
 <div class="glass pad"><h3>Discord login</h3><ol><li>Open <b>discord.com/developers/applications</b> → <b>New Application</b>.</li><li>Go to <b>OAuth2</b> → Redirects → add the link below.</li><li>Copy <b>Client ID</b> and reset/copy <b>Client Secret</b> here, then save.</li></ol>
 <label>Redirect URI</label><div class="uri mono"><span id="uD" style="flex:1"></span><button class="btn" data-copy="uD">Copy</button></div>
 <div class="two"><div><label>Client ID</label><input id="dId"></div><div><label>Client secret</label><input id="dSec" type="password"></div></div></div>
+<div class="glass pad"><h3>My password</h3><div class="mut" style="font-size:13px;margin-bottom:12px">Change your own panel login password.</div><div class="two"><div><label>Current password</label><input id="cpOld" type="password"></div><div><label>New password (6+ characters)</label><input id="cpNew" type="password"></div></div><button class="btn pri" id="cpGo">Change password</button></div>
 <div class="glass pad"><h3>Users</h3><div id="uList" style="margin-top:10px"></div></div></main>
 </div>
 
@@ -97,7 +99,7 @@ async function boot(){let user=null;
  const q=new URLSearchParams(location.search).get('err');
  $('#auth').classList.toggle('hide',!!user);$('#app').classList.toggle('hide',!user);
  if(q)$('#err').textContent=q.replace(/_/g,' ')+' (admin must configure it in Admin panel)';
- $('#navAdmin').classList.toggle('hide',!(user&&user.is_admin));if(user){$('#who').textContent=user.name+' · '+user.email;load()}}
+ $('#navAdmin').classList.toggle('hide',!(user&&user.is_admin));$('#defwarn').classList.toggle('hide',!(user&&user.default_pw));if(user){$('#who').textContent=user.name+' · '+user.email;load()}}
 async function load(){servers=await api('/api/servers');render();servers.forEach(stat)}
 function render(){const g=$('#grid');
  if(!servers.length){g.innerHTML='<div class="empty glass" style="grid-column:1/-1"><b>No servers yet</b><div class="mut">Add your first VPS with its IP and root password or key.</div></div>';sum();return}
@@ -132,7 +134,10 @@ let PUB={};
 function brand(p){PUB=p;document.title=p.name;document.querySelectorAll('.sn').forEach(e=>e.textContent=p.name);
  if(p.logo)document.querySelectorAll('.lg').forEach(e=>{e.innerHTML='';const i=new Image();i.src=p.logo;i.alt='';e.append(i)});
  $('#bg').style.backgroundImage=`url("${p.bg}")`;
- for(const [id,k] of [['#bG','google'],['#bD','discord']]){const b=$(id);b.style.opacity=p[k]?1:.45;b.onclick=e=>{if(!p[k]){e.preventDefault();$('#err').textContent='Admin has not set up '+k+' login yet'}}}
+ const on=[p.google,p.discord].filter(Boolean).length;   // buttons show only when the admin has activated that login
+ $('#bG').classList.toggle('hide',!p.google);$('#bD').classList.toggle('hide',!p.discord);
+ $('#sepO').classList.toggle('hide',!on);$('#oauthBox').classList.toggle('hide',!on);$('#oauthBox').style.gridTemplateColumns=on==1?'1fr':'1fr 1fr';
+ $('#hint').classList.toggle('hide',!p.default_admin);
  $('#tR').classList.toggle('hide',!p.register)}
 document.querySelectorAll('.nav[data-v]').forEach(n=>n.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('on',x==n));['vServers','vAdmin'].forEach(v=>$('#'+v).classList.toggle('hide',v!=n.dataset.v));if(n.dataset.v=='vAdmin')loadAdmin()});
 const F={fName:'site_name',fLogo:'logo_url',fBg:'bg_url',gId:'google_id',dId:'discord_id',fReg:'allow_register'};
@@ -143,6 +148,8 @@ async function loadAdmin(){const s=await api('/api/admin/settings');for(const [i
 $('#aSaveAll').onclick=async()=>{const b={};for(const [id,k] of Object.entries(F))b[k]=$('#'+id).value;b.google_secret=$('#gSec').value;b.discord_secret=$('#dSec').value;
  try{await api('/api/admin/settings','POST',b);brand(await api('/api/public'));toast('Settings saved');loadAdmin()}catch(e){toast(e.message)}};
 document.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{navigator.clipboard?.writeText($('#'+b.dataset.copy).textContent);toast('Copied')});
+$('#defGo').onclick=()=>document.querySelector('[data-v=vAdmin]').click();
+$('#cpGo').onclick=async()=>{try{await api('/api/me/password','POST',{old:$('#cpOld').value,new:$('#cpNew').value});toast('Password changed');$('#cpOld').value=$('#cpNew').value='';boot()}catch(e){toast(e.message)}};
 const uAdm=async i=>{try{await api(`/api/admin/users/${i}/admin`,'POST');loadAdmin()}catch(e){toast(e.message)}};
 const uDel=async i=>{if(confirm('Delete this user and their servers?'))try{await api('/api/admin/users/'+i,'DELETE');loadAdmin()}catch(e){toast(e.message)}};
 boot();setInterval(()=>servers.forEach(stat),20000);
