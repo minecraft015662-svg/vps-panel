@@ -33,6 +33,17 @@ def SS(k):
 def put(k, v):
     with db() as c: c.execute("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
 
+# ---------- Auto-upgrade: keeps all old data, only adds what is missing ----------
+with db() as c:
+    if "is_admin" not in [r["name"] for r in c.execute("PRAGMA table_info(users)")]:
+        c.execute("ALTER TABLE users ADD COLUMN is_admin INT DEFAULT 0")
+    if not c.execute("SELECT 1 FROM users WHERE is_admin=1").fetchone():   # old panel had no admins: oldest user becomes admin
+        c.execute("UPDATE users SET is_admin=1 WHERE id=(SELECT MIN(id) FROM users)")
+for _k, _e in (("google_id", "GOOGLE_CLIENT_ID"), ("discord_id", "DISCORD_CLIENT_ID")):   # old .env keys move into Admin panel
+    if os.environ.get(_e) and not S(_k): put(_k, os.environ[_e])
+for _k, _e in (("google_secret", "GOOGLE_CLIENT_SECRET"), ("discord_secret", "DISCORD_CLIENT_SECRET")):
+    if os.environ.get(_e) and not S(_k): put(_k, fer.encrypt(os.environ[_e].encode()).decode())
+
 def client(p):
     o = OAuth(app)
     if p == "google":
