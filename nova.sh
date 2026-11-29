@@ -261,6 +261,20 @@ set_port() {   # switch an installed panel to port $1 (default 5000)
   svc_start; check && echo "Done. Panel is on port $PORT (http://localhost:$PORT, or http://SERVER_IP:$PORT if opened to the internet)."
 }
 
+local_mode() {   # private: panel + nginx listen on 127.0.0.1 only; open it from your PC as http://localhost through an SSH tunnel
+  installed || { echo "Not installed."; return 1; }
+  [ -f /etc/nginx/sites-available/nova-panel ] || { nginx_on || return 1; }
+  sed -i 's/listen 80 default_server;/listen 127.0.0.1:80 default_server;/; /listen \[::\]:80/d' /etc/nginx/sites-available/nova-panel
+  local f; if [ $HAS_SD = 1 ]; then f=/etc/systemd/system/$SVC.service; else f="$DIR/run.sh"; fi
+  sed -i "s/NOVA_HOST=[0-9.]*/NOVA_HOST=127.0.0.1/" $f
+  [ $HAS_SD = 1 ] && systemctl daemon-reload
+  nginx -t 2>&1 | tail -1; nginx_restart; svc_start; check || return 1
+  echo; echo "Private mode ON: closed to the internet. On your Mac/PC run:"
+  echo "   sudo ssh -L 80:127.0.0.1:80 root@$(curl -fsS -m 5 ifconfig.me 2>/dev/null || echo SERVER_IP)"
+  echo "Keep that window open, then open  http://localhost   (login: admin / admin)"
+  echo "(Port 80 busy on your PC? use: ssh -L 8080:127.0.0.1:80 root@SERVER_IP  ->  http://localhost:8080)"
+}
+
 tunnel_mode() {   # Cloudflare tunnel / any HTTPS proxy in front: makes login redirects use https + the real domain
   mkdir -p "$CONF"
   if grep -q '^NOVA_PROXY=' "$CONF/panel.env" 2>/dev/null; then sed -i 's/^NOVA_PROXY=.*/NOVA_PROXY=1/' "$CONF/panel.env"; else echo 'NOVA_PROXY=1' >> "$CONF/panel.env"; fi
@@ -295,6 +309,7 @@ case "$1" in
   backup) backup_data; exit 0 ;;
   status|logs) status_panel; exit 0 ;;
   tunnel) tunnel_mode; exit 0 ;;
+  local) local_mode; exit 0 ;;
   port) set_port "$2"; exit 0 ;;
   restart) svc_start && echo "Restarted."; exit 0 ;;
   users) mng users; exit 0 ;;
@@ -314,11 +329,12 @@ while true; do
   echo "  7) Admin tools (make admin / reset password)"
   echo "  8) Tunnel mode (Cloudflare tunnel / https domain)"
   echo "  9) Change port (use 5000)"
+  echo " 10) Localhost only (open as http://localhost)"
   echo "  0) Exit"; echo
-  read -rp "  Choose an option [0-9]: " c </dev/tty; echo
+  read -rp "  Choose an option [0-10]: " c </dev/tty; echo
   case "$c" in
     1) install_panel ;; 2) uninstall_panel ;; 3) update_panel ;; 4) backup_data ;;
-    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;; 8) tunnel_mode ;; 9) read -rp "  Port [5000]: " np </dev/tty; set_port "${np:-5000}" ;;
+    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;; 8) tunnel_mode ;; 10) local_mode ;; 9) read -rp "  Port [5000]: " np </dev/tty; set_port "${np:-5000}" ;;
     0) exit 0 ;; *) echo "Invalid option." ;;
   esac
   echo; read -rp "Press Enter to return to the menu..." _ </dev/tty
