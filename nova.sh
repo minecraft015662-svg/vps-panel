@@ -159,23 +159,37 @@ install_panel() {
   $APT update && $APT install python3 python3-venv python3-pip git curl || { echo "Package installation failed"; return; }
   echo "[2/5] Getting panel files..."; get_code || return
   echo "[3/5] Installing Python libraries (venv)..."; setup_venv || { echo "pip install failed"; return; }
-  local host=127.0.0.1 proxy=0 web=0
+  local host=127.0.0.1 proxy=0 web=0 mode=1 ip
   migrate_old
-  if [ $OLDWEB = 1 ]; then echo "[4/5] Old panel was public, so nginx port 80 stays on for the new panel."; web=1; proxy=1
-  elif ask "[4/5] Open the panel on the internet via nginx port 80? (y/N, N = private, use SSH tunnel): "; then web=1; proxy=1; fi
+  if [ $OLDWEB = 1 ]; then echo "[4/5] Old panel was public on port 80, so nginx port 80 is used for the new panel."; mode=3
+  else
+    echo; echo "[4/5] How do you want to open the panel?"
+    echo "   1) Direct   http://SERVER_IP:PORT          (easiest, opens right away)"
+    echo "   2) Domain   Cloudflare tunnel, https       (you add the tunnel hostname)"
+    echo "   3) Port 80  nginx on http://SERVER_IP"
+    echo "   4) Private  only via SSH tunnel -> http://localhost:PORT"
+    read -rp "   Choose [1-4, Enter = 1]: " mode </dev/tty; mode=${mode:-1}
+  fi
+  case $mode in 1) host=0.0.0.0 ;; 2) proxy=1 ;; 3) web=1; proxy=1 ;; esac
   free_port; write_service $host $proxy
   [ $web = 1 ] && { nginx_on || return; }
+  [ "$mode" = 1 ] && command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow $PORT/tcp >/dev/null
   svc_start
   echo "[5/5] Checking..."; check || return
-  if [ $web = 1 ]; then
-    echo "Open: http://$(curl -fsS ifconfig.me 2>/dev/null || echo SERVER_IP)   (login: admin / admin, change it in Admin panel)"
-    echo "Google/Discord redirect URI uses this same address: see Admin panel."
-  else
-    echo "Private mode. On your PC (or Termius port forwarding) run:"
-    echo "   ssh -L $PORT:127.0.0.1:$PORT root@$(curl -fsS ifconfig.me 2>/dev/null || echo SERVER_IP)"
-    echo "then open http://localhost:$PORT  (login: admin / admin, change it in Admin panel)"
-  fi
-  echo "Next time just type: sudo nova"
+  curl -s -m 5 -X POST http://127.0.0.1:$PORT/api/login -H 'Content-Type: application/json' -d '{"email":"admin","password":"admin"}' | grep -q '"ok"' \
+    && echo "Login test OK: admin / admin" || echo "Login test failed: run  sudo nova resetadmin"
+  ip=$(curl -fsS -m 5 ifconfig.me 2>/dev/null || echo SERVER_IP)
+  echo; echo "================ PANEL READY ================"
+  case $mode in
+    1) echo " Open:  http://$ip:$PORT"; echo " (If it does not load: open port $PORT in your hosting provider's firewall)" ;;
+    2) echo " Cloudflare Zero Trust > Tunnels > Public hostname > Service: HTTP, URL: localhost:$PORT"
+       echo " Then open https://YOUR-DOMAIN" ;;
+    3) echo " Open:  http://$ip" ;;
+    4) echo " On your PC run: ssh -L $PORT:127.0.0.1:$PORT root@$ip"; echo " Then open: http://localhost:$PORT" ;;
+  esac
+  echo " Login: admin / admin   <- change the password after login"
+  echo " Menu next time: sudo nova"
+  echo "============================================="
 }
 
 update_panel() {
