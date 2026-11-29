@@ -120,6 +120,14 @@ EOT
   else write_runsh "${1:-127.0.0.1}" "${2:-0}"; fi
 }
 
+nginx_listen() {   # loopback only: 127.0.0.1 (+ [::1] when the server has IPv6) so Cloudflare URL "localhost" works either way
+  local f=/etc/nginx/sites-available/nova-panel
+  sed -i '/^  listen /d' $f
+  if [ -f /proc/net/if_inet6 ] && grep -q '^00000000000000000000000000000001' /proc/net/if_inet6; then
+    sed -i 's/^server {/server {\n  listen 127.0.0.1:80 default_server;\n  listen [::1]:80 default_server;/' $f
+  else sed -i 's/^server {/server {\n  listen 127.0.0.1:80 default_server;/' $f; fi
+}
+
 nginx_on() {
   $APT install nginx >/dev/null || { echo "nginx install failed"; return 1; }
   cat > /etc/nginx/sites-available/nova-panel <<'EOT'
@@ -138,6 +146,7 @@ server {
 }
 EOT
   sed -i "s#127.0.0.1:5000#127.0.0.1:$PORT#" /etc/nginx/sites-available/nova-panel
+  nginx_listen
   ln -sf /etc/nginx/sites-available/nova-panel /etc/nginx/sites-enabled/nova-panel
   rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/default.conf
   nginx -t || return 1
@@ -174,7 +183,7 @@ install_panel() {
   echo " On your Mac/PC run (keep the window open):"
   echo "     sudo ssh -L 80:127.0.0.1:80 root@$ip"
   echo " Then open:   http://localhost"
-  echo " Domain via Cloudflare tunnel: Service = HTTP, URL = 127.0.0.1:80"
+  echo " Cloudflare tunnel (domain): Public hostname > Service type HTTP, URL = localhost"
   echo " Login: admin / admin   <- change the password after login"
   echo " Menu next time: sudo nova"
   echo "============================================="
@@ -249,7 +258,7 @@ set_port() {   # switch an installed panel to port $1 (default 5000)
 local_mode() {   # private: panel + nginx listen on 127.0.0.1 only; open it from your PC as http://localhost through an SSH tunnel
   installed || { echo "Not installed."; return 1; }
   [ -f /etc/nginx/sites-available/nova-panel ] || { nginx_on || return 1; }
-  sed -i 's/listen 80 default_server;/listen 127.0.0.1:80 default_server;/; /listen \[::\]:80/d' /etc/nginx/sites-available/nova-panel
+  nginx_listen
   local f; if [ $HAS_SD = 1 ]; then f=/etc/systemd/system/$SVC.service; else f="$DIR/run.sh"; fi
   sed -i "s/NOVA_HOST=[0-9.]*/NOVA_HOST=127.0.0.1/" $f
   [ $HAS_SD = 1 ] && systemctl daemon-reload
