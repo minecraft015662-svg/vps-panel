@@ -142,7 +142,8 @@ EOT
   rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/default.conf
   nginx -t || return 1
   nginx_restart
-  command -v ufw >/dev/null && ufw status | grep -q "Status: active" && ufw allow 80/tcp >/dev/null
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null; fi
+  return 0
 }
 
 check() {
