@@ -35,7 +35,7 @@ main{display:flex;flex-direction:column;gap:16px}.top{padding:16px 20px;display:
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px;z-index:9}.modal .card{max-height:92vh;overflow:auto}
 #term{background:#04070d;border-radius:10px;padding:12px;height:260px;overflow:auto;white-space:pre-wrap;color:#b9f5e7}
 .empty{padding:50px;text-align:center}.toast{position:fixed;bottom:20px;right:20px;padding:12px 18px;z-index:99}
-@media(max-width:800px){#app{grid-template-columns:1fr}aside{height:auto;position:static;flex-direction:row;flex-wrap:wrap}}
+.logb{background:#04070d;border-radius:10px;padding:10px;max-height:150px;overflow:auto;white-space:pre-wrap;color:#b9f5e7;margin:10px 0}.sec{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}.sec h4{margin:0 0 8px;font-size:14px}.cr{display:flex;gap:8px;align-items:center;margin-bottom:6px}.cr span:first-child{width:78px;color:var(--mut);font-size:13px}.cr .mono{flex:1;word-break:break-all}.ln{display:flex;gap:8px}.ln input{margin:0}.pre{margin:0 0 10px;font-size:13px}.bgbtn{margin-right:8px}@media(max-width:800px){#app{grid-template-columns:1fr}aside{height:auto;position:static;flex-direction:row;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body><div id="bg"></div><noscript><p style="padding:20px">Enable JavaScript to use the panel.</p></noscript>
 
@@ -50,10 +50,12 @@ main{display:flex;flex-direction:column;gap:16px}.top{padding:16px 20px;display:
 </div></section>
 
 <div id="app" class="hide">
-<aside class="glass"><div class="logo"><span class="lg"><i></i></span><span class="sn">NovaHost</span></div><div class="nav on" data-v="vServers">Servers</div><div class="nav hide" id="navAdmin" data-v="vAdmin">Admin panel</div><div style="flex:1"></div>
+<aside class="glass"><div class="logo"><span class="lg"><i></i></span><span class="sn">NovaHost</span></div><div class="nav on" data-v="vServers">Servers</div><div class="nav" data-v="vNodes">Nodes</div><div class="nav" data-v="vVps">VPS</div><div class="nav hide" id="navAdmin" data-v="vAdmin">Admin panel</div><div style="flex:1"></div>
 <div class="mut" id="who" style="font-size:13px"></div><button class="btn" id="out">Sign out</button></aside>
-<main id="vServers"><div id="defwarn" class="glass pad hide" style="border-color:var(--bad);align-items:center;justify-content:space-between;gap:12px"><span><b style="color:var(--bad)">Default password in use.</b> Change the admin password now.</span><button class="btn pri" id="defGo">Change password</button></div><div class="top glass"><div><b style="font-size:19px">Servers</b><div class="mut" style="font-size:13px">Live status from your VPS machines over SSH</div></div><button class="btn pri" id="add">Add server</button></div>
+<main id="vServers"><div id="defwarn" class="glass pad hide" style="border-color:var(--bad);align-items:center;justify-content:space-between;gap:12px"><span><b style="color:var(--bad)">Default password in use.</b> Change the admin password now.</span><button class="btn pri" id="defGo">Change password</button></div><div class="top glass"><div><b style="font-size:19px">Servers</b><div class="mut" style="font-size:13px">Live status from your VPS machines over SSH</div></div><div><button class="btn bgbtn" data-bg>Background</button><button class="btn pri" id="add">Add server</button></div></div>
 <div class="sum" id="sum"></div><div class="grid" id="grid"></div></main>
+<main id="vNodes" class="hide"><div class="top glass"><div><b style="font-size:19px">Nodes</b><div class="mut" style="font-size:13px">Machines that host your VPS. Add the IP, run one command, done.</div></div><div><button class="btn bgbtn" data-bg>Background</button><button class="btn pri" id="nAdd">Connect node</button></div></div><div class="grid" id="nGrid"></div></main>
+<main id="vVps" class="hide"><div class="top glass"><div><b style="font-size:19px">VPS</b><div class="mut" style="font-size:13px">Create, reinstall and manage VPS on your nodes. Connect with Termius.</div></div><div><button class="btn bgbtn" data-bg>Background</button><button class="btn pri" id="vAdd">Create VPS</button></div></div><div class="grid" id="vGrid"></div></main>
 <main id="vAdmin" class="hide">
 <div class="top glass"><div><b style="font-size:19px">Admin panel</b><div class="mut" style="font-size:13px">Branding, login providers and users. Changes apply instantly, no restart.</div></div><button class="btn pri" id="aSaveAll">Save settings</button></div>
 <div class="glass pad"><h3>Branding</h3><div class="mut" style="font-size:13px;margin-bottom:14px">Paste direct links. Wallpaper can be a .gif, .webp, .jpg or .png URL.</div>
@@ -83,11 +85,49 @@ main{display:flex;flex-direction:column;gap:16px}.top{padding:16px 20px;display:
 <input id="pUser" placeholder="Linux user"><input id="pNew" type="password" placeholder="New password (6+ chars)">
 <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-close>Cancel</button><button class="btn pri" id="pGo">Change password</button></div></div></div>
 
+<div id="mNode" class="modal hide"><div class="card glass"><h3 style="margin-top:0">Connect a node</h3><div class="mut pre">The node must be a Debian/Ubuntu machine with root SSH access. Containers need a real VPS/dedicated server (not an LXC/OpenVZ plan).</div>
+<input id="nName" placeholder="Node name (e.g. Mumbai-01)"><input id="nIp" placeholder="Node VPS IP"><input id="nPort" placeholder="SSH port" value="22"><div id="nErr" style="color:var(--bad);font-size:13px"></div>
+<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-close>Cancel</button><button class="btn pri" id="nGo">Get command</button></div></div></div>
+
+<div id="mNc" class="modal hide"><div class="card glass" style="width:min(640px,100%)"><h3 style="margin-top:0" id="ncT"></h3>
+<div id="ncCmdBox"><ol><li>Log in to the node as <b>root</b> (SSH or the host's console).</li><li>Paste this command and press Enter.</li><li>The panel detects it by itself, then installs the VPS system (Incus) on the node.</li></ol>
+<div class="uri mono"><span id="nCmd" style="flex:1"></span><button class="btn" data-copy="nCmd">Copy</button></div></div>
+<div id="ncSt" style="margin:8px 0"></div><div class="logb mono hide" id="ncLog"></div>
+<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="ncRetry">Retry setup</button><button class="btn" data-close>Close</button></div></div></div>
+
+<div id="mVc" class="modal hide"><div class="card glass" style="width:min(560px,100%)"><h3 style="margin-top:0">Create VPS</h3>
+<label>Node</label><select id="vcNode"></select><label>Name</label><input id="vcLabel" placeholder="My VPS">
+<label>Operating system</label><select id="vcOs"></select>
+<div class="two"><div><label>CPU cores</label><input id="vcCpu" type="number" min="1" value="1"></div><div><label>RAM (MB)</label><input id="vcRam" type="number" min="128" value="1024"></div></div>
+<div class="two"><div><label>Disk (GB)</label><input id="vcDisk" type="number" min="1" value="10"></div><div><label>SSH port (blank = auto)</label><input id="vcPort" type="number" placeholder="auto"></div></div>
+<div class="mut pre hide" id="vcNote">This node uses plain "dir" storage, so the disk size is shown but not enforced.</div>
+<label>Root password (blank = generate)</label><input id="vcPw" placeholder="auto"><label style="display:flex;gap:8px;align-items:center"><input id="vcNest" type="checkbox" style="width:auto;margin:0"> Allow Docker inside this VPS</label>
+<div id="vcErr" style="color:var(--bad);font-size:13px;margin-top:8px"></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" data-close>Cancel</button><button class="btn pri" id="vcGo">Create</button></div></div></div>
+
+<div id="mVm" class="modal hide"><div class="card glass" style="width:min(600px,100%)"><h3 style="margin:0" id="vmT"></h3><div class="mut" id="vmS" style="margin-bottom:12px"></div>
+<div class="sec" style="border:0;margin:0;padding:0"><h4>Connect with Termius / SSH</h4>
+<div class="cr"><span>Host</span><span class="mono" id="vmH"></span><button class="btn" data-copy="vmH">Copy</button></div>
+<div class="cr"><span>Port</span><span class="mono" id="vmP"></span><button class="btn" data-copy="vmP">Copy</button></div>
+<div class="cr"><span>User</span><span class="mono">root</span></div>
+<div class="cr"><span>Password</span><span class="mono" id="vmW"></span><button class="btn" data-copy="vmW">Copy</button></div>
+<div class="acts"><button class="btn pri" id="vmTer">Open in Termius</button><button class="btn" id="vmSsh">Copy ssh command</button></div></div>
+<div class="sec"><h4>Power</h4><div class="acts" style="margin:0"><button class="btn" data-pw="start">Start</button><button class="btn" data-pw="restart">Restart</button><button class="btn" data-pw="stop">Stop</button></div></div>
+<div class="sec"><h4>Change SSH port</h4><div class="ln"><input id="vmNp" type="number" placeholder="New port (1024-65535)"><button class="btn" id="vmPortGo">Change</button></div></div>
+<div class="sec"><h4>Change root password</h4><div class="ln"><input id="vmNw" placeholder="New password (6+ chars)"><button class="btn" id="vmPwGo">Change</button></div></div>
+<div class="sec"><h4>Resize</h4><div class="ln"><input id="vmCpu" type="number" min="1" placeholder="CPU"><input id="vmRam" type="number" min="128" placeholder="RAM MB"><input id="vmDisk" type="number" min="1" placeholder="Disk GB"><button class="btn" id="vmRs">Apply</button></div></div>
+<div class="sec"><h4>Reinstall (wipes everything inside, keeps IP and port)</h4><div class="ln"><select id="vmOs" style="margin:0"></select><input id="vmRp" placeholder="New password (optional)"><button class="btn danger" id="vmRe">Reinstall</button></div></div>
+<div class="sec" style="display:flex;justify-content:space-between"><button class="btn danger" id="vmDel">Delete VPS</button><button class="btn" data-close>Close</button></div></div></div>
+
+<div id="mBg" class="modal hide"><div class="card glass"><h3 style="margin-top:0">My background</h3><div class="mut pre">Paste a direct link to an image or GIF (.gif .webp .jpg .png). It is used on your Servers, Nodes and VPS pages. Blank = default wallpaper.</div>
+<input id="bgUrl" placeholder="https://..."><div class="prev" id="bgPrev"></div><div id="bgErr" style="color:var(--bad);font-size:13px;margin-top:8px"></div>
+<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="bgReset">Reset</button><button class="btn" data-close>Cancel</button><button class="btn pri" id="bgSave">Save</button></div></div></div>
+
 <script>
-const $=s=>document.querySelector(s);let mode='login',cur=null,servers=[];
+const $=s=>document.querySelector(s);let mode='login',cur=null,servers=[],ME=null,nodes=[],vpsL=[],npoll=null,curN=null,curV=null;
 const api=async(u,m='GET',b)=>{const r=await fetch(u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch{};if(!r.ok)throw new Error(j.error||'Request failed');return j};
 const toast=t=>{const d=document.createElement('div');d.className='toast glass';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),3200)};
-const open=id=>$(id).classList.remove('hide'),shut=()=>document.querySelectorAll('.modal').forEach(m=>m.classList.add('hide'));
+const open=id=>$(id).classList.remove('hide'),shut=()=>{clearInterval(npoll);curN=null;document.querySelectorAll('.modal').forEach(m=>m.classList.add('hide'))};
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=shut);
 function setMode(m){mode=m;$('#tL').classList.toggle('on',m=='login');$('#tR').classList.toggle('on',m=='reg');$('#aName').classList.toggle('hide',m=='login');$('#aGo').textContent=m=='login'?'Sign in':'Create account'}
 $('#tL').onclick=()=>setMode('login');$('#tR').onclick=()=>setMode('reg');
@@ -100,7 +140,7 @@ async function boot(){let user=null;
  const q=new URLSearchParams(location.search).get('err');
  $('#auth').classList.toggle('hide',!!user);$('#app').classList.toggle('hide',!user);
  if(q)$('#err').textContent=q.replace(/_/g,' ')+' (admin must configure it in Admin panel)';
- $('#navAdmin').classList.toggle('hide',!(user&&user.is_admin));$('#defwarn').classList.toggle('hide',!(user&&user.default_pw));if(user){$('#who').textContent=user.name+' · '+user.email;load()}}
+ $('#navAdmin').classList.toggle('hide',!(user&&user.is_admin));$('#defwarn').classList.toggle('hide',!(user&&user.default_pw));ME=user;setBg();if(user){$('#who').textContent=user.name+' · '+user.email;load()}}
 async function load(){servers=await api('/api/servers');render();servers.forEach(stat)}
 function render(){const g=$('#grid');
  if(!servers.length){g.innerHTML='<div class="empty glass" style="grid-column:1/-1"><b>No servers yet</b><div class="mut">Add your first VPS with its IP and root password or key.</div></div>';sum();return}
@@ -131,16 +171,16 @@ $('#pGo').onclick=async()=>{try{const r=await api(`/api/servers/${cur}/passwd`,'
 async function power(id,a){if(!confirm(a+' this server?'))return;try{await api(`/api/servers/${id}/power`,'POST',{action:a});toast('Reboot sent')}catch(e){toast(e.message)}}
 async function del(id){if(!confirm('Remove from panel? The VPS is not touched.'))return;await api('/api/servers/'+id,'DELETE');load()}
 
-let PUB={};
+let PUB={};const setBg=()=>{$('#bg').style.backgroundImage=`url("${(ME&&ME.bg_url)||PUB.bg}")`};
 function brand(p){PUB=p;document.title=p.name;document.querySelectorAll('.sn').forEach(e=>e.textContent=p.name);
  if(p.logo)document.querySelectorAll('.lg').forEach(e=>{e.innerHTML='';const i=new Image();i.src=p.logo;i.alt='';e.append(i)});
- $('#bg').style.backgroundImage=`url("${p.bg}")`;
+ setBg();
  const on=[p.google,p.discord].filter(Boolean).length;   // buttons show only when the admin has activated that login
  $('#bG').classList.toggle('hide',!p.google);$('#bD').classList.toggle('hide',!p.discord);
  $('#sepO').classList.toggle('hide',!on);$('#oauthBox').classList.toggle('hide',!on);$('#oauthBox').style.gridTemplateColumns=on==1?'1fr':'1fr 1fr';
  $('#hint').classList.toggle('hide',!p.default_admin);
  $('#tR').classList.toggle('hide',!p.register)}
-document.querySelectorAll('.nav[data-v]').forEach(n=>n.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('on',x==n));['vServers','vAdmin'].forEach(v=>$('#'+v).classList.toggle('hide',v!=n.dataset.v));if(n.dataset.v=='vAdmin')loadAdmin()});
+document.querySelectorAll('.nav[data-v]').forEach(n=>n.onclick=()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.toggle('on',x==n));['vServers','vNodes','vVps','vAdmin'].forEach(v=>$('#'+v).classList.toggle('hide',v!=n.dataset.v));if(n.dataset.v=='vAdmin')loadAdmin();if(n.dataset.v=='vNodes')loadNodes();if(n.dataset.v=='vVps')loadVps()});
 const F={fName:'site_name',fLogo:'logo_url',fBg:'bg_url',gId:'google_id',dId:'discord_id',fReg:'allow_register'};
 async function loadAdmin(){const s=await api('/api/admin/settings');for(const [id,k] of Object.entries(F))$('#'+id).value=s[k]||(k=='allow_register'?'1':'');
  $('#gSec').placeholder=s.google_secret_set?'Saved. Leave blank to keep':'Client secret';$('#dSec').placeholder=s.discord_secret_set?'Saved. Leave blank to keep':'Client secret';
@@ -153,5 +193,70 @@ $('#defGo').onclick=()=>document.querySelector('[data-v=vAdmin]').click();
 $('#cpGo').onclick=async()=>{try{await api('/api/me/password','POST',{old:$('#cpOld').value,new:$('#cpNew').value});toast('Password changed');$('#cpOld').value=$('#cpNew').value='';boot()}catch(e){toast(e.message)}};
 const uAdm=async i=>{try{await api(`/api/admin/users/${i}/admin`,'POST');loadAdmin()}catch(e){toast(e.message)}};
 const uDel=async i=>{if(confirm('Delete this user and their servers?'))try{await api('/api/admin/users/'+i,'DELETE');loadAdmin()}catch(e){toast(e.message)}};
+// ---------- Background ----------
+document.querySelectorAll('[data-bg]').forEach(b=>b.onclick=()=>{$('#bgUrl').value=(ME&&ME.bg_url)||'';$('#bgErr').textContent='';$('#bgPrev').style.backgroundImage=`url("${(ME&&ME.bg_url)||PUB.bg}")`;open('#mBg')});
+$('#bgUrl').oninput=e=>{const v=e.target.value.trim();if(/^https?:\/\/[^\s"'()\\]+$/.test(v))$('#bgPrev').style.backgroundImage=`url("${v}")`};
+async function saveBg(u){try{await api('/api/me/background','POST',{url:u});ME.bg_url=u;setBg();shut();toast(u?'Background saved':'Background reset')}catch(e){$('#bgErr').textContent=e.message}}
+$('#bgSave').onclick=()=>saveBg($('#bgUrl').value.trim());$('#bgReset').onclick=()=>saveBg('');
+
+// ---------- Nodes ----------
+const dotc=s=>s=='ready'||s=='running'?'up':(s=='error'||s=='offline'||s=='missing')?'down':'';
+async function loadNodes(){try{nodes=await api('/api/nodes');renderNodes();nodes.filter(n=>n.status=='ready').forEach(nstat)}catch(e){toast(e.message)}}
+function nodeText(n){return n.status=='pending'?'Waiting for the connect command to be run on the node':n.status=='installing'?'Installing the VPS system (Incus), 2-5 minutes...':n.status=='ready'?`Ready · ${n.vps} VPS · ${esc(n.driver)} storage`:esc(n.msg||'Error')}
+function renderNodes(){const g=$('#nGrid');
+ if(!nodes.length){g.innerHTML='<div class="empty glass" style="grid-column:1/-1"><b>No nodes yet</b><div class="mut">Press "Connect node", enter a name and the VPS IP, then run the command it gives you on that machine.</div></div>';return}
+ g.innerHTML=nodes.map(n=>`<div class="srv glass"><h3><span><span class="dot ${dotc(n.status)}"></span>${esc(n.name)}</span><span class="mono mut">${esc(n.ip)}:${n.port}</span></h3>
+ <div class="mut mono" style="margin:6px 0 12px">${nodeText(n)}</div>
+ ${n.status=='ready'?`<div class="row"><span>CPU</span><span id="nc${n.id}">–</span></div><div class="bar"><i id="ncb${n.id}" style="width:0"></i></div><div class="row"><span>RAM</span><span id="nr${n.id}">–</span></div><div class="bar"><i id="nrb${n.id}" style="width:0"></i></div><div class="row"><span>Disk</span><span id="nk${n.id}">–</span></div><div class="bar"><i id="nkb${n.id}" style="width:0"></i></div>`:''}
+ <div class="acts">${n.status=='ready'?`<button class="btn pri" onclick="vcOpen(${n.id})">Create VPS here</button>`:`<button class="btn pri" onclick="nodeOpen(${n.id})">${n.status=='pending'?'Show command':'Progress'}</button>`}<button class="btn danger" onclick="nodeDel(${n.id})">Remove</button></div></div>`).join('')}
+async function nstat(n){try{const d=await api(`/api/nodes/${n.id}/stats`);if(!$('#nc'+n.id))return;$('#nc'+n.id).textContent=`${d.cpu}% · ${d.cores} cores`;$('#ncb'+n.id).style.width=d.cpu+'%';$('#nr'+n.id).textContent=`${d.ram_used} / ${d.ram_total} MB`;$('#nrb'+n.id).style.width=pct(d.ram_used,d.ram_total)+'%';$('#nk'+n.id).textContent=`${d.disk_used} / ${d.disk_total} GB`;$('#nkb'+n.id).style.width=pct(d.disk_used,d.disk_total)+'%'}catch(e){}}
+$('#nAdd').onclick=()=>{$('#nErr').textContent='';open('#mNode')};
+$('#nGo').onclick=async()=>{try{const r=await api('/api/nodes','POST',{name:$('#nName').value,ip:$('#nIp').value,port:$('#nPort').value});$('#nName').value=$('#nIp').value='';await loadNodes();nodeOpen(r.id)}catch(e){$('#nErr').textContent=e.message}};
+function nodeOpen(id){shut();curN=id;const n=nodes.find(x=>x.id==id);$('#ncT').textContent='Connect '+n.name+' ('+n.ip+')';nodeView(n,'','');open('#mNc');checkNode(id);npoll=setInterval(()=>checkNode(id),4000)}
+function nodeView(n,hint,log){const pend=n.status=='pending';$('#ncCmdBox').classList.toggle('hide',!pend);$('#nCmd').textContent=n.command||'';
+ $('#ncSt').innerHTML=pend?`<span class="mut">⏳ ${esc(hint||'Waiting for the command to be run on the node...')}</span>`:n.status=='installing'?'<b>Connected.</b> Installing the VPS system (Incus) on the node, this takes 2-5 minutes...':n.status=='ready'?'<b style="color:var(--ac)">Node is ready.</b> You can create VPS on it now.':`<b style="color:var(--bad)">Setup failed:</b> ${esc(n.msg)}`;
+ $('#ncLog').classList.toggle('hide',!log);$('#ncLog').textContent=log;$('#ncLog').scrollTop=1e9;$('#ncRetry').classList.toggle('hide',n.status!='error')}
+async function checkNode(id){try{const r=await api(`/api/nodes/${id}/check`,'POST');const i=nodes.findIndex(x=>x.id==id);if(i>=0)nodes[i]=r.node;
+ if(curN==id)nodeView(r.node,r.hint,r.log);
+ if(r.node.status=='ready'){clearInterval(npoll);toast(r.node.name+' is ready');renderNodes();nodes.filter(n=>n.status=='ready').forEach(nstat)}else renderNodes()}catch(e){}}
+$('#ncRetry').onclick=async()=>{try{await api(`/api/nodes/${curN}/setup`,'POST');checkNode(curN)}catch(e){toast(e.message)}};
+async function nodeDel(id){if(!confirm('Remove this node from the panel? (VPS on it must be deleted first)'))return;try{await api('/api/nodes/'+id,'DELETE');loadNodes()}catch(e){toast(e.message)}}
+setInterval(()=>{if($('#app').classList.contains('hide'))return;nodes.filter(n=>n.status=='pending'||n.status=='installing').forEach(n=>{if(n.id!=curN)checkNode(n.id)});if(!$('#vNodes').classList.contains('hide'))nodes.filter(n=>n.status=='ready').forEach(nstat)},6000);
+
+// ---------- VPS ----------
+const IMG={'ubuntu/24.04':'Ubuntu 24.04','ubuntu/22.04':'Ubuntu 22.04','debian/12':'Debian 12','debian/11':'Debian 11','almalinux/9':'AlmaLinux 9','rockylinux/9':'Rocky Linux 9'};
+$('#vcOs').innerHTML=$('#vmOs').innerHTML=Object.entries(IMG).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+const stL={running:'Running',stopped:'Stopped',creating:'Creating…',reinstalling:'Reinstalling…',error:'Error',offline:'Node offline',missing:'Missing on node'};
+async function loadVps(){try{vpsL=await api('/api/vps');renderVps()}catch(e){}}
+function renderVps(){const g=$('#vGrid');
+ if(!vpsL.length){g.innerHTML='<div class="empty glass" style="grid-column:1/-1"><b>No VPS yet</b><div class="mut">Connect a node first, then press "Create VPS".</div></div>';return}
+ g.innerHTML=vpsL.map(v=>`<div class="srv glass"><h3><span><span class="dot ${dotc(v.state)}"></span>${esc(v.label)}</span><span class="tag">${esc(stL[v.state]||v.state)}</span></h3>
+ <div class="mut mono" style="margin:6px 0 10px">${esc(IMG[v.image]||v.image)} · ${esc(v.nname)}</div>
+ <div class="mono" style="margin-bottom:6px">${esc(v.nip)}:${v.port}</div>
+ <div class="row"><span>CPU</span><span>${v.cpu} cores</span></div><div class="row"><span>RAM</span><span>${v.mem!=null&&v.state=='running'?v.mem+' / ':''}${v.ram} MB</span></div><div class="row"><span>Disk</span><span>${v.disk} GB</span></div>
+ ${v.state=='error'?`<div style="color:var(--bad);font-size:13px;margin-top:8px">${esc(v.msg)}</div>`:v.msg?`<div class="mut" style="font-size:13px;margin-top:8px">${esc(v.msg)}</div>`:''}
+ <div class="acts"><button class="btn pri" onclick="vmOpen(${v.id})">Manage</button>${v.state=='stopped'?`<button class="btn" onclick="vpow(${v.id},'start')">Start</button>`:v.state=='running'?`<button class="btn" onclick="vpow(${v.id},'restart')">Restart</button>`:''}</div></div>`).join('')}
+async function vpow(id,a){try{await api(`/api/vps/${id}/power`,'POST',{action:a});toast('Done');loadVps()}catch(e){toast(e.message)}}
+async function vcOpen(nodeId){shut();try{nodes=await api('/api/nodes')}catch(e){}const rd=nodes.filter(n=>n.status=='ready');
+ if(!rd.length){toast('Connect a node first (Nodes page)');return}
+ $('#vcNode').innerHTML=rd.map(n=>`<option value="${n.id}">${esc(n.name)} (${esc(n.ip)})</option>`).join('');if(nodeId)$('#vcNode').value=nodeId;vcNote();$('#vcErr').textContent='';open('#mVc')}
+const vcNote=()=>{const n=nodes.find(x=>x.id==$('#vcNode').value);$('#vcNote').classList.toggle('hide',!(n&&n.driver=='dir'))};$('#vcNode').onchange=vcNote;
+$('#vAdd').onclick=()=>vcOpen();
+$('#vcGo').onclick=async()=>{try{await api('/api/vps','POST',{node_id:$('#vcNode').value,label:$('#vcLabel').value,image:$('#vcOs').value,cpu:$('#vcCpu').value,ram:$('#vcRam').value,disk:$('#vcDisk').value,port:$('#vcPort').value,password:$('#vcPw').value,nesting:$('#vcNest').checked});
+ shut();$('#vcLabel').value=$('#vcPort').value=$('#vcPw').value='';document.querySelector('[data-v=vVps]').click();toast('Creating VPS...')}catch(e){$('#vcErr').textContent=e.message}};
+async function vmOpen(id){shut();curV=id;const v=vpsL.find(x=>x.id==id);$('#vmT').textContent=v.label;$('#vmS').textContent=`${IMG[v.image]||v.image} · ${v.nname} · ${stL[v.state]||v.state}`;
+ $('#vmH').textContent=v.nip;$('#vmP').textContent=v.port;$('#vmW').textContent='…';$('#vmNp').value='';$('#vmNw').value='';$('#vmRp').value='';$('#vmCpu').value=v.cpu;$('#vmRam').value=v.ram;$('#vmDisk').value=v.disk;$('#vmOs').value=v.image;open('#mVm');
+ try{const c=await api(`/api/vps/${id}/creds`);$('#vmH').textContent=c.host;$('#vmP').textContent=c.port;$('#vmW').textContent=c.password}catch(e){$('#vmW').textContent='(not available)'}}
+async function vm(path,body,msg,method='POST'){try{await api(`/api/vps/${curV}${path}`,method,body);toast(msg);return true}catch(e){toast(e.message);return false}finally{loadVps()}}
+document.querySelectorAll('[data-pw]').forEach(b=>b.onclick=()=>vm('/power',{action:b.dataset.pw},'Done'));
+$('#vmTer').onclick=()=>{const c=`ssh root@${$('#vmH').textContent} -p ${$('#vmP').textContent}`;navigator.clipboard?.writeText($('#vmW').textContent);toast('Password copied. Opening Termius...');location.href=`ssh://root@${$('#vmH').textContent}:${$('#vmP').textContent}`};
+$('#vmSsh').onclick=()=>{navigator.clipboard?.writeText(`ssh root@${$('#vmH').textContent} -p ${$('#vmP').textContent}`);toast('ssh command copied')};
+$('#vmPortGo').onclick=async()=>{if(await vm('/port',{port:$('#vmNp').value},'Port changed')){$('#vmP').textContent=$('#vmNp').value;$('#vmNp').value=''}};
+$('#vmPwGo').onclick=async()=>{const p=$('#vmNw').value;if(await vm('/passwd',{password:p},'Password changed')){$('#vmW').textContent=p;$('#vmNw').value=''}};
+$('#vmRs').onclick=()=>vm('/resize',{cpu:$('#vmCpu').value,ram:$('#vmRam').value,disk:$('#vmDisk').value},'Resized');
+$('#vmRe').onclick=async()=>{if(!confirm('Reinstall? EVERYTHING inside this VPS will be deleted.'))return;if(await vm('/reinstall',{image:$('#vmOs').value,password:$('#vmRp').value},'Reinstalling...'))shut()};
+$('#vmDel').onclick=async()=>{if(!confirm('Delete this VPS permanently?'))return;if(await vm('',undefined,'VPS deleted','DELETE'))shut()};
+setInterval(()=>{if($('#app').classList.contains('hide'))return;if(!$('#vVps').classList.contains('hide')||vpsL.some(v=>v.state=='creating'||v.state=='reinstalling'))loadVps()},8000);
+
 boot();setInterval(()=>servers.forEach(stat),20000);
 </script></body></html>
