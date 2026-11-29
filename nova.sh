@@ -14,6 +14,19 @@ PORT=${PORT:-$(cat /etc/nova-panel/port 2>/dev/null || echo 5000)}   # busy? a f
 APT="apt-get -o DPkg::Lock::Timeout=900 -y"   # waits if another apt is running
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 
+HAS_SD=0; command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && HAS_SD=1
+LOG=/var/log/nova-panel.log
+PIDF=$CONF/nova.pid
+svc_alive() { [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; }
+svc_stop() { if [ $HAS_SD = 1 ]; then systemctl stop $SVC 2>/dev/null; else svc_alive && kill "$(cat "$PIDF")" 2>/dev/null; sleep 1; rm -f "$PIDF"; fi; }
+svc_start() { if [ $HAS_SD = 1 ]; then systemctl restart $SVC; else svc_stop; nohup "$DIR/run.sh" >> "$LOG" 2>&1 & sleep 1; fi; }
+svc_enable() { [ $HAS_SD = 1 ] && systemctl enable $SVC >/dev/null 2>&1; }
+svc_disable() { if [ $HAS_SD = 1 ]; then systemctl disable --now $SVC 2>/dev/null; else svc_stop; command -v crontab >/dev/null 2>&1 && (crontab -l 2>/dev/null | grep -v "# nova-panel") | crontab - 2>/dev/null; fi; }
+svc_active() { if [ $HAS_SD = 1 ]; then systemctl is-active $SVC 2>/dev/null; else svc_alive && echo active || echo inactive; fi; }
+svc_logs() { if [ $HAS_SD = 1 ]; then journalctl -u $SVC -n 15 --no-pager; else tail -n 15 "$LOG" 2>/dev/null; fi; }
+nginx_restart() { if [ $HAS_SD = 1 ]; then systemctl enable nginx >/dev/null 2>&1; systemctl restart nginx; else service nginx restart >/dev/null 2>&1 || { nginx -s reload 2>/dev/null || nginx; }; fi; }
+nginx_reload() { if [ $HAS_SD = 1 ]; then systemctl reload nginx 2>/dev/null; else nginx -s reload 2>/dev/null; fi; }
+
 [ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo bash nova.sh"; exit 1; }
 
 banner() {
@@ -26,7 +39,7 @@ ask() { local a; read -rp "$1" a </dev/tty; [[ $a =~ ^[Yy]$ ]]; }
 installed() { [ -f "$DIR/app.py" ]; }
 
 free_port() {   # never kills other programs: if the port is busy, use the next free one
-  systemctl stop $SVC 2>/dev/null
+  svc_stop
   local try=$PORT
   while (exec 3<>/dev/tcp/127.0.0.1/$try) 2>/dev/null; do   # busy = something accepts connections
     echo "Port $try is already used by another program: $(ss -ltnp 2>/dev/null | grep -E ":$try[[:space:]]" | grep -o 'users:.*' | cut -c1-70)"
@@ -42,7 +55,7 @@ migrate_old() {   # old Nova Cloud (server.py, port 3000) clashes with this pane
   if [ -f /etc/nginx/sites-enabled/nova-cloud ] || grep -qs "server.py" /etc/systemd/system/$SVC.service; then
     echo "Old Nova Cloud found. Its data is backed up to /root/nova-cloud-old-backup (nothing is deleted)."
     mkdir -p /root/nova-cloud-old-backup; cp -a /var/lib/nova-cloud /etc/nova-cloud /root/nova-cloud-old-backup/ 2>/dev/null
-    systemctl disable --now $SVC 2>/dev/null
+    svc_disable
     [ -f /etc/nginx/sites-enabled/nova-cloud ] && OLDWEB=1
     rm -f /etc/nginx/sites-enabled/nova-cloud /etc/nginx/sites-available/nova-cloud
   fi
@@ -66,12 +79,25 @@ get_code() {   # copies panel files into $DIR. Data in $DATA is never touched.
 
 setup_venv() {
   [ -d "$DIR/venv" ] || python3 -m venv "$DIR/venv" || return 1
-  "$DIR/venv/bin/pip" install -q --upgrade pip && "$DIR/venv/bin/pip" install -q -r "$DIR/requirements.txt"
+  "$DIR/venv/bin/pip" install -q --default-timeout=60 --retries 8 -r "$DIR/requirements.txt"
+}
+
+write_runsh() {   # no systemd (container/VPS without systemctl): run in background + start on reboot via cron
+  cat > "$DIR/run.sh" <<EOT
+#!/usr/bin/env bash
+export NOVA_DATA=$DATA NOVA_HOST=$1 NOVA_PORT=$PORT NOVA_PROXY=$2
+set -a; . $CONF/panel.env; set +a
+echo \$\$ > $PIDF
+cd $DIR && exec $DIR/venv/bin/python $DIR/app.py
+EOT
+  chmod +x "$DIR/run.sh"
+  if command -v crontab >/dev/null 2>&1; then (crontab -l 2>/dev/null | grep -v "# nova-panel"; echo "@reboot $DIR/run.sh >> $LOG 2>&1 # nova-panel") | crontab - 2>/dev/null; fi
 }
 
 write_service() {   # $1 = host to bind
   mkdir -p "$CONF" "$DATA"; chmod 700 "$DATA"
   [ -f "$CONF/panel.env" ] || { printf 'SECRET_KEY=%s\n' "$(python3 -c 'import secrets;print(secrets.token_hex(32))')" > "$CONF/panel.env"; chmod 600 "$CONF/panel.env"; }
+  if [ $HAS_SD = 1 ]; then
   cat > /etc/systemd/system/$SVC.service <<EOT
 [Unit]
 Description=NovaHost Panel
@@ -91,6 +117,7 @@ Restart=always
 WantedBy=multi-user.target
 EOT
   systemctl daemon-reload; systemctl enable $SVC >/dev/null 2>&1
+  else write_runsh "${1:-127.0.0.1}" "${2:-0}"; fi
 }
 
 nginx_on() {
@@ -114,14 +141,17 @@ EOT
   ln -sf /etc/nginx/sites-available/nova-panel /etc/nginx/sites-enabled/nova-panel
   rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/default.conf
   nginx -t || return 1
-  systemctl enable nginx >/dev/null 2>&1; systemctl restart nginx
+  nginx_restart
   command -v ufw >/dev/null && ufw status | grep -q "Status: active" && ufw allow 80/tcp >/dev/null
 }
 
 check() {
-  sleep 2
-  if curl -s http://127.0.0.1:$PORT/api/public | grep -q '"name"'; then echo "Panel backend is running (API OK)."
-  else echo "Backend is NOT answering on port $PORT (an old program may be on it). Logs:"; journalctl -u $SVC -n 12 --no-pager; return 1; fi
+  local i
+  for i in 1 2 3 4 5; do
+    sleep 2
+    if curl -s -m 5 http://127.0.0.1:$PORT/api/public | grep -q '"name"'; then echo "Panel backend is running (API OK)."; [ $HAS_SD = 0 ] && echo "(No systemd here: running in background. Logs: $LOG)"; return 0; fi
+  done
+  echo "Backend is NOT answering on port $PORT. Logs:"; svc_logs; return 1
 }
 
 install_panel() {
@@ -135,7 +165,7 @@ install_panel() {
   elif ask "[4/5] Open the panel on the internet via nginx port 80? (y/N, N = private, use SSH tunnel): "; then web=1; proxy=1; fi
   free_port; write_service $host $proxy
   [ $web = 1 ] && { nginx_on || return; }
-  systemctl restart $SVC
+  svc_start
   echo "[5/5] Checking..."; check || return
   if [ $web = 1 ]; then
     echo "Open: http://$(curl -fsS ifconfig.me 2>/dev/null || echo SERVER_IP)   (login: admin / admin, change it in Admin panel)"
@@ -153,7 +183,7 @@ update_panel() {
   backup_data quiet; migrate_old
   get_code && setup_venv || { echo "Update failed."; return; }
   "$DIR/venv/bin/python" -c "import sys; sys.path.insert(0,'$DIR'); import app" >/dev/null 2>&1   # auto DB migration
-  systemctl enable $SVC >/dev/null 2>&1; systemctl restart $SVC; check && echo "Updated. Users, servers and settings were kept."
+  svc_enable; svc_start; check && echo "Updated. Users, servers and settings were kept."
 }
 
 backup_data() {
@@ -166,9 +196,9 @@ uninstall_panel() {
   ask "Remove NovaHost Panel? (y/N): " || { echo "Cancel."; return; }
   local wipe=0; ask "Also DELETE all users/servers data? (y/N, N keeps it in $DATA): " && wipe=1
   [ $wipe = 1 ] && backup_data
-  systemctl disable --now $SVC 2>/dev/null
+  svc_disable
   rm -f /etc/systemd/system/$SVC.service /usr/local/bin/nova /etc/nginx/sites-enabled/nova-panel /etc/nginx/sites-available/nova-panel
-  systemctl reload nginx 2>/dev/null; systemctl daemon-reload
+  nginx_reload; [ $HAS_SD = 1 ] && systemctl daemon-reload
   rm -rf "$DIR"; [ $wipe = 1 ] && rm -rf "$DATA" "$CONF"
   echo "Removed. $([ $wipe = 1 ] && echo "Backup is in /root/nova-backup-*" || echo "Data kept in $DATA (reinstall will reuse it)")"
 }
@@ -176,16 +206,16 @@ uninstall_panel() {
 tunnel_mode() {   # Cloudflare tunnel / any HTTPS proxy in front: makes login redirects use https + the real domain
   mkdir -p "$CONF"
   if grep -q '^NOVA_PROXY=' "$CONF/panel.env" 2>/dev/null; then sed -i 's/^NOVA_PROXY=.*/NOVA_PROXY=1/' "$CONF/panel.env"; else echo 'NOVA_PROXY=1' >> "$CONF/panel.env"; fi
-  systemctl restart $SVC
+  svc_start
   echo "Tunnel mode ON. In Cloudflare Zero Trust > Networks > Tunnels > your tunnel > Public hostname:"
   echo "   Service type: HTTP     URL: localhost:$PORT"
   echo "Then open your tunnel domain (https://...). Google/Discord redirect URIs: https://YOUR-DOMAIN/auth/google and /auth/discord"
 }
 mng() { NOVA_DATA=$DATA "$DIR/venv/bin/python" "$DIR/manage.py" "$@"; }
 status_panel() {
-  systemctl status $SVC --no-pager -l | head -n 12; echo; journalctl -u $SVC -n 15 --no-pager; echo
+  [ $HAS_SD = 1 ] && systemctl status $SVC --no-pager -l | head -n 12; echo; svc_logs; echo
   echo "--- self test ---"
-  echo "Panel port: $PORT   (service: $(systemctl is-active $SVC 2>/dev/null))"
+  echo "Panel port: $PORT   (service: $(svc_active))"
   echo -n "API public : "; local r; r=$(curl -s -m 5 http://127.0.0.1:$PORT/api/public); echo "$r" | cut -c1-120
   echo "$r" | grep -q '"name"' || echo "!! NovaHost is NOT the program answering on port $PORT. In use by: $(ss -ltnp 2>/dev/null | grep -E ":$PORT[[:space:]]" | grep -o 'users:.*' | cut -c1-80). Run: sudo nova install (it picks a free port)."
   echo -n "Login admin: "; curl -s -m 5 -X POST http://127.0.0.1:$PORT/api/login -H 'Content-Type: application/json' -d '{"email":"admin","password":"admin"}'; echo
@@ -207,7 +237,7 @@ case "$1" in
   backup) backup_data; exit 0 ;;
   status|logs) status_panel; exit 0 ;;
   tunnel) tunnel_mode; exit 0 ;;
-  restart) systemctl restart $SVC && echo "Restarted."; exit 0 ;;
+  restart) svc_start && echo "Restarted."; exit 0 ;;
   users) mng users; exit 0 ;;
   resetadmin) mng reset-admin ${2:+"$2"}; exit 0 ;;
   admin) mng make-admin "$2"; exit 0 ;;
@@ -228,7 +258,7 @@ while true; do
   read -rp "  Choose an option [0-8]: " c </dev/tty; echo
   case "$c" in
     1) install_panel ;; 2) uninstall_panel ;; 3) update_panel ;; 4) backup_data ;;
-    5) status_panel ;; 6) systemctl restart $SVC && echo "Restarted." ;; 7) admin_menu ;; 8) tunnel_mode ;;
+    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;; 8) tunnel_mode ;;
     0) exit 0 ;; *) echo "Invalid option." ;;
   esac
   echo; read -rp "Press Enter to return to the menu..." _ </dev/tty
