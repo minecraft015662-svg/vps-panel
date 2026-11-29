@@ -10,7 +10,7 @@ DIR=/opt/nova-panel
 DATA=/var/lib/nova-panel
 CONF=/etc/nova-panel
 SVC=nova-panel
-PORT=${PORT:-5000}   # tunnel/nginx pointing elsewhere?  PORT=3000 sudo -E bash nova.sh
+PORT=${PORT:-$(cat /etc/nova-panel/port 2>/dev/null || echo 5000)}   # busy? a free port is picked automatically and remembered
 APT="apt-get -o DPkg::Lock::Timeout=900 -y"   # waits if another apt is running
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 
@@ -25,14 +25,15 @@ banner() {
 ask() { local a; read -rp "$1" a </dev/tty; [[ $a =~ ^[Yy]$ ]]; }
 installed() { [ -f "$DIR/app.py" ]; }
 
-free_port() {
+free_port() {   # never kills other programs: if the port is busy, use the next free one
   systemctl stop $SVC 2>/dev/null
-  local pids; pids=$(ss -ltnp 2>/dev/null | grep -E ":$PORT[[:space:]]" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
-  [ -z "$pids" ] && return 0
-  for p in $pids; do echo "Port $PORT is used by pid $p ($(ps -o args= -p "$p" | cut -c1-80))"; done
-  if ask "Stop it so the panel can start? (y/N): "; then
-    for p in $pids; do kill "$p" 2>/dev/null; sleep 1; kill -9 "$p" 2>/dev/null; done
-  fi
+  local try=$PORT
+  while (exec 3<>/dev/tcp/127.0.0.1/$try) 2>/dev/null; do   # busy = something accepts connections
+    echo "Port $try is already used by another program: $(ss -ltnp 2>/dev/null | grep -E ":$try[[:space:]]" | grep -o 'users:.*' | cut -c1-70)"
+    try=$((try+1))
+  done
+  [ "$try" != "$PORT" ] && echo "NovaHost will use free port $try instead (nothing was stopped)." && PORT=$try
+  mkdir -p "$CONF"; echo "$PORT" > "$CONF/port"
 }
 
 OLDWEB=0
@@ -132,7 +133,7 @@ install_panel() {
   migrate_old
   if [ $OLDWEB = 1 ]; then echo "[4/5] Old panel was public, so nginx port 80 stays on for the new panel."; web=1; proxy=1
   elif ask "[4/5] Open the panel on the internet via nginx port 80? (y/N, N = private, use SSH tunnel): "; then web=1; proxy=1; fi
-  write_service $host $proxy; free_port
+  free_port; write_service $host $proxy
   [ $web = 1 ] && { nginx_on || return; }
   systemctl restart $SVC
   echo "[5/5] Checking..."; check || return
@@ -141,8 +142,8 @@ install_panel() {
     echo "Google/Discord redirect URI uses this same address: see Admin panel."
   else
     echo "Private mode. On your PC (or Termius port forwarding) run:"
-    echo "   ssh -L 5000:127.0.0.1:5000 root@$(curl -fsS ifconfig.me 2>/dev/null || echo SERVER_IP)"
-    echo "then open http://localhost:5000  (login: admin / admin, change it in Admin panel)"
+    echo "   ssh -L $PORT:127.0.0.1:$PORT root@$(curl -fsS ifconfig.me 2>/dev/null || echo SERVER_IP)"
+    echo "then open http://localhost:$PORT  (login: admin / admin, change it in Admin panel)"
   fi
   echo "Next time just type: sudo nova"
 }
@@ -172,11 +173,21 @@ uninstall_panel() {
   echo "Removed. $([ $wipe = 1 ] && echo "Backup is in /root/nova-backup-*" || echo "Data kept in $DATA (reinstall will reuse it)")"
 }
 
+tunnel_mode() {   # Cloudflare tunnel / any HTTPS proxy in front: makes login redirects use https + the real domain
+  mkdir -p "$CONF"
+  if grep -q '^NOVA_PROXY=' "$CONF/panel.env" 2>/dev/null; then sed -i 's/^NOVA_PROXY=.*/NOVA_PROXY=1/' "$CONF/panel.env"; else echo 'NOVA_PROXY=1' >> "$CONF/panel.env"; fi
+  systemctl restart $SVC
+  echo "Tunnel mode ON. In Cloudflare Zero Trust > Networks > Tunnels > your tunnel > Public hostname:"
+  echo "   Service type: HTTP     URL: localhost:$PORT"
+  echo "Then open your tunnel domain (https://...). Google/Discord redirect URIs: https://YOUR-DOMAIN/auth/google and /auth/discord"
+}
 mng() { NOVA_DATA=$DATA "$DIR/venv/bin/python" "$DIR/manage.py" "$@"; }
 status_panel() {
   systemctl status $SVC --no-pager -l | head -n 12; echo; journalctl -u $SVC -n 15 --no-pager; echo
   echo "--- self test ---"
-  echo -n "API public : "; curl -s -m 5 http://127.0.0.1:$PORT/api/public | cut -c1-120; echo
+  echo "Panel port: $PORT   (service: $(systemctl is-active $SVC 2>/dev/null))"
+  echo -n "API public : "; local r; r=$(curl -s -m 5 http://127.0.0.1:$PORT/api/public); echo "$r" | cut -c1-120
+  echo "$r" | grep -q '"name"' || echo "!! NovaHost is NOT the program answering on port $PORT. In use by: $(ss -ltnp 2>/dev/null | grep -E ":$PORT[[:space:]]" | grep -o 'users:.*' | cut -c1-80). Run: sudo nova install (it picks a free port)."
   echo -n "Login admin: "; curl -s -m 5 -X POST http://127.0.0.1:$PORT/api/login -H 'Content-Type: application/json' -d '{"email":"admin","password":"admin"}'; echo
   echo "(ok=1 means admin/admin works. If wrong password: sudo nova resetadmin)"
 }
@@ -195,9 +206,10 @@ case "$1" in
   uninstall) uninstall_panel; exit 0 ;;
   backup) backup_data; exit 0 ;;
   status|logs) status_panel; exit 0 ;;
+  tunnel) tunnel_mode; exit 0 ;;
   restart) systemctl restart $SVC && echo "Restarted."; exit 0 ;;
   users) mng users; exit 0 ;;
-  resetadmin) mng reset-admin "$2"; exit 0 ;;
+  resetadmin) mng reset-admin ${2:+"$2"}; exit 0 ;;
   admin) mng make-admin "$2"; exit 0 ;;
   passwd) mng set-password "$2" "$3"; exit 0 ;;
 esac
@@ -211,11 +223,12 @@ while true; do
   echo "  5) Status & logs"
   echo "  6) Restart"
   echo "  7) Admin tools (make admin / reset password)"
+  echo "  8) Tunnel mode (Cloudflare tunnel / https domain)"
   echo "  0) Exit"; echo
-  read -rp "  Choose an option [0-7]: " c </dev/tty; echo
+  read -rp "  Choose an option [0-8]: " c </dev/tty; echo
   case "$c" in
     1) install_panel ;; 2) uninstall_panel ;; 3) update_panel ;; 4) backup_data ;;
-    5) status_panel ;; 6) systemctl restart $SVC && echo "Restarted." ;; 7) admin_menu ;;
+    5) status_panel ;; 6) systemctl restart $SVC && echo "Restarted." ;; 7) admin_menu ;; 8) tunnel_mode ;;
     0) exit 0 ;; *) echo "Invalid option." ;;
   esac
   echo; read -rp "Press Enter to return to the menu..." _ </dev/tty
