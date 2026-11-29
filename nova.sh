@@ -125,8 +125,7 @@ nginx_on() {
   cat > /etc/nginx/sites-available/nova-panel <<'EOT'
 map $http_x_forwarded_proto $nova_proto { default $scheme; https https; }   # keep https when a tunnel/CDN is in front
 server {
-  listen 80 default_server;
-  listen [::]:80 default_server;
+  listen 127.0.0.1:80 default_server;
   server_name _;
   client_max_body_size 2m;
   location / {
@@ -143,7 +142,6 @@ EOT
   rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/default.conf
   nginx -t || return 1
   nginx_restart
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then ufw allow 80/tcp >/dev/null; fi
   return 0
 }
 
@@ -158,39 +156,25 @@ check() {
 
 install_panel() {
   echo "[1/5] Installing packages..."
-  $APT update && $APT install python3 python3-venv python3-pip git curl || { echo "Package installation failed"; return; }
+  $APT update && $APT install python3 python3-venv python3-pip git curl nginx || { echo "Package installation failed"; return; }
   echo "[2/5] Getting panel files..."; get_code || return
   echo "[3/5] Installing Python libraries (venv)..."; setup_venv || { echo "pip install failed"; return; }
-  local host=127.0.0.1 proxy=0 web=0 mode=1 ip
   migrate_old
-  if [ $OLDWEB = 1 ]; then echo "[4/5] Old panel was public on port 80, so nginx port 80 is used for the new panel."; mode=3
-  else
-    echo; echo "[4/5] How do you want to open the panel?"
-    echo "   1) Direct   http://SERVER_IP:PORT          (easiest, opens right away)"
-    echo "   2) Domain   Cloudflare tunnel, https       (you add the tunnel hostname)"
-    echo "   3) Port 80  nginx on http://SERVER_IP"
-    echo "   4) Private  only via SSH tunnel -> http://localhost:PORT"
-    echo "   5) Port 5000 only   http://SERVER_IP:5000  (always port 5000, no nginx)"
-    read -rp "   Choose [1-5, Enter = 1]: " mode </dev/tty; mode=${mode:-1}
-  fi
-  case $mode in 1|5) host=0.0.0.0 ;; 2) proxy=1 ;; 3) web=1; proxy=1 ;; esac
-  if [ "$mode" = 5 ]; then svc_stop; take_port 5000 || { echo "Port 5000 is busy. Choose another option or free it first."; return; }; PORT=5000; fi
-  free_port; write_service $host $proxy
-  [ $web = 1 ] && { nginx_on || return; }
-  { [ "$mode" = 1 ] || [ "$mode" = 5 ]; } && command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow $PORT/tcp >/dev/null
+  echo "[4/5] Setting up the panel on port 80 (private, no port in the link)..."
+  free_port; write_service 127.0.0.1 1
+  nginx_on || return
   svc_start
   echo "[5/5] Checking..."; check || return
   curl -s -m 5 -X POST http://127.0.0.1:$PORT/api/login -H 'Content-Type: application/json' -d '{"email":"admin","password":"admin"}' | grep -q '"ok"' \
     && echo "Login test OK: admin / admin" || echo "Login test failed: run  sudo nova resetadmin"
-  ip=$(curl -fsS -m 5 ifconfig.me 2>/dev/null || echo SERVER_IP)
+  curl -s -m 5 http://127.0.0.1/api/public | grep -q '"name"' && echo "Port 80 (nginx) OK" \
+    || echo "WARNING: port 80 does not answer. Another web server may use it. Check: sudo nova status"
+  local ip; ip=$(curl -fsS -m 5 ifconfig.me 2>/dev/null || echo SERVER_IP)
   echo; echo "================ PANEL READY ================"
-  case $mode in
-    1|5) echo " Open:  http://$ip:$PORT"; echo " (If it does not load: open port $PORT in your hosting provider's firewall)" ;;
-    2) echo " Cloudflare Zero Trust > Tunnels > Public hostname > Service: HTTP, URL: localhost:$PORT"
-       echo " Then open https://YOUR-DOMAIN" ;;
-    3) echo " Open:  http://$ip" ;;
-    4) echo " On your PC run: ssh -L $PORT:127.0.0.1:$PORT root@$ip"; echo " Then open: http://localhost:$PORT" ;;
-  esac
+  echo " On your Mac/PC run (keep the window open):"
+  echo "     sudo ssh -L 80:127.0.0.1:80 root@$ip"
+  echo " Then open:   http://localhost"
+  echo " Domain via Cloudflare tunnel: Service = HTTP, URL = 127.0.0.1:80"
   echo " Login: admin / admin   <- change the password after login"
   echo " Menu next time: sudo nova"
   echo "============================================="
@@ -202,6 +186,7 @@ update_panel() {
   get_code && setup_venv || { echo "Update failed."; return; }
   "$DIR/venv/bin/python" -c "import sys; sys.path.insert(0,'$DIR'); import app" >/dev/null 2>&1   # auto DB migration
   svc_enable; svc_start; check && echo "Updated. Users, servers and settings were kept."
+  [ -f /etc/nginx/sites-available/nova-panel ] || { echo "Switching to the simple port-80 setup (http://localhost)..."; local_mode; }
 }
 
 backup_data() {
@@ -288,6 +273,7 @@ status_panel() {
   [ $HAS_SD = 1 ] && systemctl status $SVC --no-pager -l | head -n 12; echo; svc_logs; echo
   echo "--- self test ---"
   echo "Panel port: $PORT   (service: $(svc_active))"
+  echo -n "Port 80    : "; curl -s -m 5 http://127.0.0.1/api/public | cut -c1-60; echo
   echo -n "API public : "; local r; r=$(curl -s -m 5 http://127.0.0.1:$PORT/api/public); echo "$r" | cut -c1-120
   echo "$r" | grep -q '"name"' || echo "!! NovaHost is NOT the program answering on port $PORT. In use by: $(ss -ltnp 2>/dev/null | grep -E ":$PORT[[:space:]]" | grep -o 'users:.*' | cut -c1-80). Run: sudo nova install (it picks a free port)."
   echo -n "Login admin: "; curl -s -m 5 -X POST http://127.0.0.1:$PORT/api/login -H 'Content-Type: application/json' -d '{"email":"admin","password":"admin"}'; echo
@@ -327,14 +313,11 @@ while true; do
   echo "  5) Status & logs"
   echo "  6) Restart"
   echo "  7) Admin tools (make admin / reset password)"
-  echo "  8) Tunnel mode (Cloudflare tunnel / https domain)"
-  echo "  9) Change port (use 5000)"
-  echo " 10) Localhost only (open as http://localhost)"
   echo "  0) Exit"; echo
-  read -rp "  Choose an option [0-10]: " c </dev/tty; echo
+  read -rp "  Choose an option [0-7]: " c </dev/tty; echo
   case "$c" in
     1) install_panel ;; 2) uninstall_panel ;; 3) update_panel ;; 4) backup_data ;;
-    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;; 8) tunnel_mode ;; 10) local_mode ;; 9) read -rp "  Port [5000]: " np </dev/tty; set_port "${np:-5000}" ;;
+    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;;
     0) exit 0 ;; *) echo "Invalid option." ;;
   esac
   echo; read -rp "Press Enter to return to the menu..." _ </dev/tty
