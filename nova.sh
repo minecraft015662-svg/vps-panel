@@ -185,8 +185,10 @@ install_panel() {
   echo " Then open:   http://localhost"
   echo " Cloudflare tunnel (domain): Public hostname > Service type HTTP, URL = localhost"
   echo " Login: admin / admin   <- change the password after login"
+  echo " Cloudflare tunnel: sudo nova cloudflare   (or menu option 8)"
   echo " Menu next time: sudo nova"
   echo "============================================="
+  echo; ask "Connect a Cloudflare tunnel now? (y/N): " && cloudflare_setup
 }
 
 update_panel() {
@@ -208,7 +210,8 @@ uninstall_panel() {
   ask "Remove NovaHost Panel? (y/N): " || { echo "Cancel."; return; }
   local wipe=0; ask "Also DELETE all users/servers data? (y/N, N keeps it in $DATA): " && wipe=1
   [ $wipe = 1 ] && backup_data
-  svc_disable
+  svc_disable; cf_stop
+  [ -f "$CONF/.cf-installed" ] && rm -f $CF_BIN "$CONF/.cf-installed"
   rm -f /etc/systemd/system/$SVC.service /usr/local/bin/nova /etc/nginx/sites-enabled/nova-panel /etc/nginx/sites-available/nova-panel
   nginx_reload; [ $HAS_SD = 1 ] && systemctl daemon-reload
   rm -rf "$DIR"; [ $wipe = 1 ] && rm -rf "$DATA" "$CONF"
@@ -274,9 +277,91 @@ tunnel_mode() {   # Cloudflare tunnel / any HTTPS proxy in front: makes login re
   if grep -q '^NOVA_PROXY=' "$CONF/panel.env" 2>/dev/null; then sed -i 's/^NOVA_PROXY=.*/NOVA_PROXY=1/' "$CONF/panel.env"; else echo 'NOVA_PROXY=1' >> "$CONF/panel.env"; fi
   svc_start
   echo "Tunnel mode ON. In Cloudflare Zero Trust > Networks > Tunnels > your tunnel > Public hostname:"
-  echo "   Service type: HTTP     URL: localhost:$PORT"
+  echo "   Service type: HTTP     URL: localhost"
   echo "Then open your tunnel domain (https://...). Google/Discord redirect URIs: https://YOUR-DOMAIN/auth/google and /auth/discord"
 }
+CF_SVC=nova-cloudflared
+CF_LOG=/var/log/nova-cloudflared.log
+CF_BIN=/usr/local/bin/cloudflared
+cf_arch() { case "$(uname -m)" in x86_64|amd64) echo amd64;; aarch64|arm64) echo arm64;; armv7l|armv6l|armhf) echo arm;; *) echo 386;; esac; }
+cf_install_bin() {
+  command -v cloudflared >/dev/null 2>&1 && return 0
+  echo "Installing cloudflared..."
+  curl -fsSL -m 180 "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$(cf_arch)" -o $CF_BIN && chmod +x $CF_BIN \
+    || { echo "cloudflared download failed. Check the internet connection."; rm -f $CF_BIN; return 1; }
+  mkdir -p "$CONF"; touch "$CONF/.cf-installed"
+}
+cf_stop() {
+  if [ $HAS_SD = 1 ]; then systemctl disable --now $CF_SVC 2>/dev/null; rm -f /etc/systemd/system/$CF_SVC.service; systemctl daemon-reload; fi
+  [ -f "$CONF/cf.pid" ] && kill "$(cat "$CONF/cf.pid")" 2>/dev/null; rm -f "$CONF/cf.pid" "$CONF/cf-run.sh"
+  command -v crontab >/dev/null 2>&1 && (crontab -l 2>/dev/null | grep -v "# nova-cf") | crontab - 2>/dev/null
+  return 0
+}
+cf_start() {   # $@ = cloudflared arguments (the token stays in a root-only file)
+  cf_stop; mkdir -p "$CONF"; : > $CF_LOG
+  if [ $HAS_SD = 1 ]; then
+    cat > /etc/systemd/system/$CF_SVC.service <<EOT
+[Unit]
+Description=NovaHost Cloudflare Tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=$CF_BIN --no-autoupdate $*
+StandardOutput=append:$CF_LOG
+StandardError=append:$CF_LOG
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOT
+    chmod 600 /etc/systemd/system/$CF_SVC.service
+    systemctl daemon-reload; systemctl enable --now $CF_SVC >/dev/null 2>&1
+  else   # no systemd: background process + start on reboot via cron
+    printf '#!/usr/bin/env bash\necho $$ > %s/cf.pid\nexec %s --no-autoupdate %s >> %s 2>&1\n' "$CONF" "$CF_BIN" "$*" "$CF_LOG" > "$CONF/cf-run.sh"
+    chmod 700 "$CONF/cf-run.sh"
+    command -v crontab >/dev/null 2>&1 && (crontab -l 2>/dev/null | grep -v "# nova-cf"; echo "@reboot $CONF/cf-run.sh # nova-cf") | crontab - 2>/dev/null
+    nohup "$CONF/cf-run.sh" >/dev/null 2>&1 &
+  fi
+}
+cf_alive() { if [ $HAS_SD = 1 ]; then systemctl is-active --quiet $CF_SVC; else [ -f "$CONF/cf.pid" ] && kill -0 "$(cat "$CONF/cf.pid")" 2>/dev/null; fi; }
+cf_status() {
+  if cf_alive; then echo "Cloudflare tunnel: RUNNING"; else echo "Cloudflare tunnel: not running"; return; fi
+  local u; u=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' $CF_LOG 2>/dev/null | tail -1)
+  [ -n "$u" ] && echo "Quick link: $u"
+  grep -qi "registered tunnel connection" $CF_LOG 2>/dev/null && echo "Tunnel connected to Cloudflare."
+}
+cloudflare_setup() {
+  installed || { echo "Install the panel first (option 1)."; return; }
+  echo "  Cloudflare Tunnel"
+  echo "  1) My domain      (paste tunnel token)"
+  echo "  2) Quick link     (no account/domain, random https://xxxx.trycloudflare.com)"
+  echo "  3) Status"
+  echo "  4) Remove tunnel"
+  local m t u i; read -rp "  Choose [1-4]: " m </dev/tty; echo
+  case "$m" in
+    1) echo "Cloudflare Zero Trust > Networks > Tunnels > Create tunnel > Cloudflared > copy the token."
+       echo "In that tunnel > Public hostname: Service type = HTTP, URL = localhost   (the panel answers on http://localhost)"
+       read -rp "Paste token (or the whole 'cloudflared service install ...' line): " t </dev/tty
+       t=$(echo "$t" | grep -oE 'eyJ[A-Za-z0-9_=+/-]+' | head -1)
+       [ -n "$t" ] || { echo "No valid token found."; return; }
+       cf_install_bin || return
+       tunnel_mode >/dev/null; cf_start tunnel run --token "$t"
+       for i in 1 2 3 4 5 6 7 8; do sleep 2; grep -qi "registered tunnel connection" $CF_LOG 2>/dev/null && break; done
+       cf_status; echo "Open your tunnel domain (https://...). Login: admin / admin" ;;
+    2) cf_install_bin || return
+       tunnel_mode >/dev/null; cf_start tunnel --url http://localhost:80
+       echo "Waiting for the link..."
+       for i in $(seq 1 15); do sleep 2; u=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' $CF_LOG 2>/dev/null | tail -1); [ -n "$u" ] && break; done
+       [ -n "$u" ] && { echo; echo "Panel link:  $u"; echo "(The link changes if the tunnel restarts. For a fixed link use option 1.)"; } || { echo "No link yet. Logs:"; tail -n 15 $CF_LOG; } ;;
+    3) cf_status ;;
+    4) cf_stop; echo "Cloudflare tunnel removed."
+       [ -f "$CONF/.cf-installed" ] && ask "Also delete the cloudflared program? (y/N): " && { rm -f $CF_BIN "$CONF/.cf-installed"; echo "cloudflared deleted."; } ;;
+    *) echo "Invalid option." ;;
+  esac
+}
+
 mng() { NOVA_DATA=$DATA "$DIR/venv/bin/python" "$DIR/manage.py" "$@"; }
 status_panel() {
   [ $HAS_SD = 1 ] && systemctl status $SVC --no-pager -l | head -n 12; echo; svc_logs; echo
@@ -286,6 +371,7 @@ status_panel() {
   echo -n "API public : "; local r; r=$(curl -s -m 5 http://127.0.0.1:$PORT/api/public); echo "$r" | cut -c1-120
   echo "$r" | grep -q '"name"' || echo "!! NovaHost is NOT the program answering on port $PORT. In use by: $(ss -ltnp 2>/dev/null | grep -E ":$PORT[[:space:]]" | grep -o 'users:.*' | cut -c1-80). Run: sudo nova install (it picks a free port)."
   echo -n "Login admin: "; curl -s -m 5 -X POST http://127.0.0.1:$PORT/api/login -H 'Content-Type: application/json' -d '{"email":"admin","password":"admin"}'; echo
+  cf_status
   echo "(ok=1 means admin/admin works. If wrong password: sudo nova resetadmin)"
 }
 admin_menu() {
@@ -304,6 +390,7 @@ case "$1" in
   backup) backup_data; exit 0 ;;
   status|logs) status_panel; exit 0 ;;
   tunnel) tunnel_mode; exit 0 ;;
+  cloudflare|cf) cloudflare_setup; exit 0 ;;
   local) local_mode; exit 0 ;;
   port) set_port "$2"; exit 0 ;;
   restart) svc_start && echo "Restarted."; exit 0 ;;
@@ -322,11 +409,12 @@ while true; do
   echo "  5) Status & logs"
   echo "  6) Restart"
   echo "  7) Admin tools (make admin / reset password)"
+  echo "  8) Cloudflare tunnel (domain / quick link)"
   echo "  0) Exit"; echo
-  read -rp "  Choose an option [0-7]: " c </dev/tty; echo
+  read -rp "  Choose an option [0-8]: " c </dev/tty; echo
   case "$c" in
     1) install_panel ;; 2) uninstall_panel ;; 3) update_panel ;; 4) backup_data ;;
-    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;;
+    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;; 8) cloudflare_setup ;;
     0) exit 0 ;; *) echo "Invalid option." ;;
   esac
   echo; read -rp "Press Enter to return to the menu..." _ </dev/tty
