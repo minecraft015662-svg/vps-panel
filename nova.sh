@@ -123,6 +123,7 @@ EOT
 nginx_on() {
   $APT install nginx >/dev/null || { echo "nginx install failed"; return 1; }
   cat > /etc/nginx/sites-available/nova-panel <<'EOT'
+map $http_x_forwarded_proto $nova_proto { default $scheme; https https; }   # keep https when a tunnel/CDN is in front
 server {
   listen 80 default_server;
   listen [::]:80 default_server;
@@ -133,7 +134,7 @@ server {
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Proto $nova_proto;
   }
 }
 EOT
@@ -169,12 +170,14 @@ install_panel() {
     echo "   2) Domain   Cloudflare tunnel, https       (you add the tunnel hostname)"
     echo "   3) Port 80  nginx on http://SERVER_IP"
     echo "   4) Private  only via SSH tunnel -> http://localhost:PORT"
-    read -rp "   Choose [1-4, Enter = 1]: " mode </dev/tty; mode=${mode:-1}
+    echo "   5) Port 5000 only   http://SERVER_IP:5000  (always port 5000, no nginx)"
+    read -rp "   Choose [1-5, Enter = 1]: " mode </dev/tty; mode=${mode:-1}
   fi
-  case $mode in 1) host=0.0.0.0 ;; 2) proxy=1 ;; 3) web=1; proxy=1 ;; esac
+  case $mode in 1|5) host=0.0.0.0 ;; 2) proxy=1 ;; 3) web=1; proxy=1 ;; esac
+  if [ "$mode" = 5 ]; then svc_stop; take_port 5000 || { echo "Port 5000 is busy. Choose another option or free it first."; return; }; PORT=5000; fi
   free_port; write_service $host $proxy
   [ $web = 1 ] && { nginx_on || return; }
-  [ "$mode" = 1 ] && command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow $PORT/tcp >/dev/null
+  { [ "$mode" = 1 ] || [ "$mode" = 5 ]; } && command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow $PORT/tcp >/dev/null
   svc_start
   echo "[5/5] Checking..."; check || return
   curl -s -m 5 -X POST http://127.0.0.1:$PORT/api/login -H 'Content-Type: application/json' -d '{"email":"admin","password":"admin"}' | grep -q '"ok"' \
@@ -182,7 +185,7 @@ install_panel() {
   ip=$(curl -fsS -m 5 ifconfig.me 2>/dev/null || echo SERVER_IP)
   echo; echo "================ PANEL READY ================"
   case $mode in
-    1) echo " Open:  http://$ip:$PORT"; echo " (If it does not load: open port $PORT in your hosting provider's firewall)" ;;
+    1|5) echo " Open:  http://$ip:$PORT"; echo " (If it does not load: open port $PORT in your hosting provider's firewall)" ;;
     2) echo " Cloudflare Zero Trust > Tunnels > Public hostname > Service: HTTP, URL: localhost:$PORT"
        echo " Then open https://YOUR-DOMAIN" ;;
     3) echo " Open:  http://$ip" ;;
@@ -216,6 +219,46 @@ uninstall_panel() {
   nginx_reload; [ $HAS_SD = 1 ] && systemctl daemon-reload
   rm -rf "$DIR"; [ $wipe = 1 ] && rm -rf "$DATA" "$CONF"
   echo "Removed. $([ $wipe = 1 ] && echo "Backup is in /root/nova-backup-*" || echo "Data kept in $DATA (reinstall will reuse it)")"
+}
+
+take_port() {   # frees port $1: old NovaHost copy is stopped, any other program only after you say yes
+  local p=$1 out pids x i
+  for i in 1 2 3; do
+    (exec 3<>/dev/tcp/127.0.0.1/$p) 2>/dev/null || return 0
+    out=$(curl -s -m 3 http://127.0.0.1:$p/api/public)
+    pids=$(ss -ltnp 2>/dev/null | grep -E ":$p[[:space:]]" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
+    if echo "$out" | grep -q '"name"'; then echo "Port $p is used by an old NovaHost copy, stopping it."
+    else
+      echo "Port $p is used by another program (pid $pids): $(ps -o args= -p "${pids%% *}" 2>/dev/null | cut -c1-80)"
+      ask "Stop it so NovaHost can use port $p? (y/N): " || return 1
+    fi
+    for x in $pids; do kill $x 2>/dev/null; done; sleep 1
+    [ $i = 3 ] && for x in $pids; do kill -9 $x 2>/dev/null; done
+  done
+  (exec 3<>/dev/tcp/127.0.0.1/$p) 2>/dev/null && return 1
+  return 0
+}
+
+set_port() {   # switch an installed panel to port $1 (default 5000)
+  installed || { echo "Not installed."; return 1; }
+  local np=${1:-5000} f
+  svc_stop
+  take_port "$np" || { echo "Port $np could not be freed. Nothing changed."; svc_start; return 1; }
+  PORT=$np; mkdir -p "$CONF"; echo "$PORT" > "$CONF/port"
+  if [ $HAS_SD = 1 ]; then f=/etc/systemd/system/$SVC.service; sed -i "s/^Environment=NOVA_PORT=.*/Environment=NOVA_PORT=$PORT/" $f
+  else f="$DIR/run.sh"; sed -i "s/NOVA_PORT=[0-9]*/NOVA_PORT=$PORT/" $f; fi
+  if ask "Open port $PORT to the internet (http://SERVER_IP:$PORT)? (y/N, N = localhost only): "; then
+    sed -i "s/NOVA_HOST=[0-9.]*/NOVA_HOST=0.0.0.0/" $f
+    command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active" && ufw allow $PORT/tcp >/dev/null
+  else sed -i "s/NOVA_HOST=[0-9.]*/NOVA_HOST=127.0.0.1/" $f; fi
+  [ $HAS_SD = 1 ] && systemctl daemon-reload
+  if [ -f /etc/nginx/sites-available/nova-panel ]; then
+    if ask "Turn OFF nginx port 80, so the panel opens only on port $PORT? (y/N): "; then
+      rm -f /etc/nginx/sites-enabled/nova-panel /etc/nginx/sites-available/nova-panel
+    else sed -i "s#proxy_pass http://127.0.0.1:[0-9]*#proxy_pass http://127.0.0.1:$PORT#" /etc/nginx/sites-available/nova-panel; fi
+    nginx_reload
+  fi
+  svc_start; check && echo "Done. Panel is on port $PORT (http://localhost:$PORT, or http://SERVER_IP:$PORT if opened to the internet)."
 }
 
 tunnel_mode() {   # Cloudflare tunnel / any HTTPS proxy in front: makes login redirects use https + the real domain
@@ -252,6 +295,7 @@ case "$1" in
   backup) backup_data; exit 0 ;;
   status|logs) status_panel; exit 0 ;;
   tunnel) tunnel_mode; exit 0 ;;
+  port) set_port "$2"; exit 0 ;;
   restart) svc_start && echo "Restarted."; exit 0 ;;
   users) mng users; exit 0 ;;
   resetadmin) mng reset-admin ${2:+"$2"}; exit 0 ;;
@@ -269,11 +313,12 @@ while true; do
   echo "  6) Restart"
   echo "  7) Admin tools (make admin / reset password)"
   echo "  8) Tunnel mode (Cloudflare tunnel / https domain)"
+  echo "  9) Change port (use 5000)"
   echo "  0) Exit"; echo
-  read -rp "  Choose an option [0-8]: " c </dev/tty; echo
+  read -rp "  Choose an option [0-9]: " c </dev/tty; echo
   case "$c" in
     1) install_panel ;; 2) uninstall_panel ;; 3) update_panel ;; 4) backup_data ;;
-    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;; 8) tunnel_mode ;;
+    5) status_panel ;; 6) svc_start && echo "Restarted." ;; 7) admin_menu ;; 8) tunnel_mode ;; 9) read -rp "  Port [5000]: " np </dev/tty; set_port "${np:-5000}" ;;
     0) exit 0 ;; *) echo "Invalid option." ;;
   esac
   echo; read -rp "Press Enter to return to the menu..." _ </dev/tty
